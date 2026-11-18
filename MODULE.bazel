@@ -1,6 +1,6 @@
 module(
     name = "microservice_gui",
-    version = "2.5.0",
+    version = "2.5.1",
     bazel_compatibility = [">=8.0.0"],
 )
 
