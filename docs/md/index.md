@@ -109,7 +109,7 @@ Where the view comes from, highest priority first:
 | Where | Form |
 |---|---|
 | Address bar (browser) | `?view=user+admin` — for that window only |
-| *Settings → View* | checkboxes for *Administrator* and *Developer* |
+| *Config → View* | checkboxes for *Administrator* and *Developer* |
 | `electron/settings.json` | `"view": "user+admin+developer"` |
 
 Roles may be written `user+admin`, `user admin`, `user,admin` or as a JSON
@@ -141,7 +141,7 @@ Which features are released is one list, `web/js/Release.js`; releasing a
 feature means setting it to `true` there. Today the released GUI is the
 Services view, the Bench, Startup, Settings and Help. The **admin** and
 **developer** areas (above) are not released: without `--dev` they stay
-hidden whatever the view says, and *Settings → View* shows them as "not
+hidden whatever the view says, and *Config → View* shows them as "not
 released". With `--dev` the view roles apply as usual.
 
 The GUI runs once per user. Starting the dev shortcut while the normal GUI
@@ -217,7 +217,7 @@ plugin would ask it through `ctx.call` instead of `sim.js`.
 
 The desktop app can bring up everything the services need as it opens,
 so an operator does not start the bridge, Consul, Nomad and the jobs by
-hand. *Settings → Startup*, saved in `settings.json`:
+hand. *Config → Startup*, saved in `settings.json`:
 
 | Setting | Key | Starts |
 |---|---|---|
@@ -700,7 +700,7 @@ in the developer inspector). A folder that is not a test project yet can be
 initialized; existing files are never moved or changed.
 
 **See what's in it:** *Developer → Test project → Project view*, or
-**Project** in the left pane's switcher (opening a project lands there too). The sidebar lists every file grouped into suites,
+**Project** in the nav rail (opening a project lands there too). The sidebar lists every file grouped into suites,
 resources, protos and configuration, each marked **gen** (generated),
 **starter**, **yours** or **manifest**. A generated file edited since the last
 export shows an amber dot, a deleted one a red dot. The overview shows the
