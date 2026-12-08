@@ -109,7 +109,7 @@ Where the view comes from, highest priority first:
 | Where | Form |
 |---|---|
 | Address bar (browser) | `?view=user+admin` — for that window only |
-| *Settings → View* | checkboxes for *Administrator* and *Developer* |
+| *Config → View* | checkboxes for *Administrator* and *Developer* |
 | `electron/settings.json` | `"view": "user+admin+developer"` |
 
 Roles may be written `user+admin`, `user admin`, `user,admin` or as a JSON
@@ -123,18 +123,110 @@ without the developer role.
     still call its endpoints; keep the bridge on `localhost` (see
     [Bridge security](#bridge-security-allowed-origins)).
 
+## Released features and `--dev`
+
+The GUI started normally shows only released features. Started with
+`--dev`, it shows every feature, so new ones can be stabilized and reviewed
+before they are released. The window's title (taskbar, Alt+Tab) then
+ends in "– dev".
+
+| Start | How |
+|---|---|
+| Windows | the *DevAtServGUI (dev)* shortcut. The installer adds it when you answer *Yes* to its question, or with `/DEV` on the installer's command line. |
+| Linux | `devatservgui --dev`, or the *DevAtServGUI (dev)* launcher: `sudo DEVATSERVGUI_DEV_SHORTCUT=1 apt install ./devatservgui_*.deb` |
+| Scripts, benches, CI | `DASGUI_DEV=1` in the environment |
+| Browser-hosted GUI | `?dev=1` in the address |
+
+Which features are released is one list, `web/js/Release.js`; releasing a
+feature means setting it to `true` there. Today the released GUI is the
+Services view, the Bench, Startup, Settings and Help. The **admin** and
+**developer** areas (above) are not released: without `--dev` they stay
+hidden whatever the view says, and *Config → View* shows them as "not
+released". With `--dev` the view roles apply as usual.
+
+The GUI runs once per user. Starting the dev shortcut while the normal GUI
+runs asks whether to restart it in dev mode.
+
+## Views, commands, keys, status bar and theme
+
+The **nav rail** at the left edge switches the view: Services, Bench,
+and the views plugins add (Project in the developer view; Sessions once
+turned on). The
+left pane next to it shows the current view's list. At the rail's foot:
+the theme (sun/moon) and **Config**, the configuration.
+
+**Ctrl+K** (or the search box in the navbar) opens the command palette:
+type a few letters of anything the window can do — a view, a ribbon
+button, a service, a component on the bench, a theme — and press Enter.
+It lists only what your view roles show.
+
+| Key | Does |
+|---|---|
+| Ctrl+K, Ctrl+Shift+P | command palette |
+| Ctrl+1 / Ctrl+2 | Services / Bench |
+| Ctrl+, | Configuration |
+| F1 | user guide |
+| Ctrl+R | reload the window |
+
+Keys pressed inside a component's tile stay in that tile; click outside it first.
+
+The **status bar** along the bottom is quiet by default: a light per
+connection (Bridge, Consul, Nomad; a word only when one is down or
+starting; click Bridge to start or stop it) and the GUI version, with
+**dev** on a `--dev` run. Right-click it, or open *Config → Status bar*,
+to choose what it shows: connections, a view summary (on the Bench: how
+many components, and which need a look), the version. A thin line under
+the navbar moves while the Bench is composing; the old tiles stay until
+the new ones are ready.
+
+**Theme:** light, dark or the system's, in *Config → Theme*, from the
+sun/moon at the foot of the nav rail, or Ctrl+K "theme". It applies at once and is
+kept per user. Components follow it when they style their frames with the
+theme tokens (`--surface`, `--text`, `--muted`, `--rule`, `--accent`,
+`--good`/`--warn`/`--bad` and their `-soft` fills, `--surface-2`/`-3`).
+
+### Sessions (demo plugin)
+
+The bundled plugin `web/plugins/sessions` shows how a session manager
+becomes part of the GUI rather than one service's tiles: a **Sessions**
+view in the nav rail (next to Services and Bench, for every user)
+lists the sessions of every bench, running and finished; the page shows
+an overview (live cards, finished sessions, counts, search) or, for the
+session you pick, its console: state and actions, progress, steps,
+devices and log. Pick a session in either place and the other follows.
+
+Its data is simulated from the clock (`sim.js`); its buttons control
+nothing and say so. It is **off by default**: turn it on under
+*Administrator → Plugins* (it stays on, on that PC). It needs no service:
+then open the tab (Ctrl+K "sessions").
+
+For plugin authors, this is what it uses:
+
+- `"role": "user"` on the navigator: the tab is for every user (the
+  default, `dev`, shows it in the developer view only; `admin` in the
+  administrator view);
+- the navigator and the stage view are two frames: what one passes to
+  `ctx.reveal(target)` becomes the other's selection (`ctx.selection()`,
+  `ctx.onSelection(fn)`);
+- the theme tokens, and in the left pane `--sidebar-text`,
+  `--sidebar-muted`, `--sidebar-hover`, `--sidebar-active`.
+
+A real session manager would deliver the same plugin itself
+(`Meta.gui_plugin`, see the Services guide) bound to its service, and the
+plugin would ask it through `ctx.call` instead of `sim.js`.
+
 ## Startup: services ready when the GUI opens
 
 The desktop app can bring up everything the services need as it opens,
 so an operator does not start the bridge, Consul, Nomad and the jobs by
-hand. *Settings → Startup*, saved in `settings.json`:
+hand. *Config → Startup*, saved in `settings.json`:
 
 | Setting | Key | Starts |
 |---|---|---|
 | Start the bridge | `autoStartBridge` | the bridge, as the toolbar ▶ does |
 | Start a local Consul agent | `autoStartConsul` | `consul agent -dev` on `127.0.0.1:8500`, and lists it in the Services view |
 | Start a local Nomad agent | `autoStartNomad` | `nomad agent -dev` on `127.0.0.1:4646` |
-| Nomad jobs to run | `autoStartJobs` | each job file, in order; a folder runs every `.hcl` and `.nomad` file in it |
+| Nomad jobs to run | `autoStartJobs` | each job file, in order; a folder runs every `.hcl` and `.nomad` file in it, by name |
 
 ```json
 {
@@ -147,6 +239,14 @@ hand. *Settings → Startup*, saved in `settings.json`:
 
 - The steps run in the order of the table. Consul, Nomad and the jobs go
   through the bridge, so any of them starts it too.
+- **The job list** runs top to bottom. Drag a row, use its arrows, or
+  Alt+Up / Alt+Down, to change the order; × removes it. Add a path by
+  typing it (Add or Enter) or with *File…* / *Folder…*. A folder row shows
+  the files it runs, in order; **Split into files** puts them in its place
+  as separate rows, so they can be ordered one by one. A path that does
+  not exist is marked *Not found*.
+- **Run startup now** runs the steps as they are set in the dialog, saved
+  or not, and shows the result next to the button. It stops nothing.
 - Whatever already runs is used as it is: an agent left running by the
   last session is not started twice, and a job submitted again with the
   same spec changes nothing.
@@ -470,7 +570,7 @@ dialog opens with `open()`, never `exec()`.
 
 ### The bench: one screen from many services
 
-**User → Bench** (or the **Bench** tab under the left pane) shows the
+**User → Bench** (or **Bench** in the nav rail) shows the
 tiles of several services' components on one 4-column stage. Which
 services, and in which order, is a **composition**:
 
@@ -535,7 +635,7 @@ what it added at once, and tiles of its kinds show *enable the plugin*.
 | Plugin | Adds |
 |---|---|
 | `charts` | tile kind `signal-strip` (live sparklines), drawer tab *Chart* for the selected tile's signals |
-| `test-project` | the *Project* tab under the left pane, the project view, the *Test project* ribbon group |
+| `test-project` | the *Project* view in the nav rail, the project view, the *Test project* ribbon group |
 | `flow-view` | the *Diagram* tab of flow files and run groups in the project view (file views for types `flow-graph` and `flow-group`) |
 | `robot-grid` | the *Grid* tab of suites and resources in the project view (file view for type `robot-grid`) |
 | `robot-gen` | *Robot Resources* in the Developer tab's Build group |
@@ -544,7 +644,20 @@ what it added at once, and tiles of its kinds show *enable the plugin*.
 - **Bundled** plugins live in `web/plugins/<id>/` and are listed in
   `web/plugins/index.json`; **installed** ones in
   `%APPDATA%\DevAtServGUI\plugins\<id>\` (they win over a bundled plugin of
-  the same id). Installed plugins cannot run in their own window.
+  the same id). An installed window plugin runs only once it is on the
+  window-plugin allow-list, and starts with the next start of the GUI.
+- **Install from a folder.** *Administrator → Plugins → Install from
+  folder…* checks a plugin folder before anything is copied: `plugin.json`
+  must lint without errors (as `tools/endo-lint.js`), every `entry` and
+  every module it imports must be in the folder, and the folder may hold
+  no links, at most 2000 files and 50 MB. The dialog lists the errors and
+  warnings; **Install** copies the folder to
+  `%APPDATA%\DevAtServGUI\plugins\<id>\` and loads the plugin at once.
+  An id that is already installed offers **Replace** (the old copy is
+  swapped out only when the new one is complete).
+  **Remove** on an installed plugin (it asks first) unloads it and deletes
+  its folder; a bundled plugin of the same id comes back. Its settings are
+  kept for a later install. A window plugin stops only after a restart.
 - A plugin is a `plugin.json` (`web/js/endo/contract/plugin.schema.json`)
   plus ES modules. Contribution points: `kinds`, `ribbon.groups`,
   `commands`, `navigators`, `stage.views`, `dock.sections`,
@@ -568,6 +681,18 @@ what it added at once, and tiles of its kinds show *enable the plugin*.
   are not.
 - Each frame is a separate process, so a bench with many frame or plugin
   tiles uses noticeably more memory than one of plain tiles.
+- **Settings.** A plugin may declare settings (`contributes.settings`:
+  `string`, `number`, `boolean`, `choice`, `service`). They appear under
+  **Configuration → Plugins**, apply at once (the plugin is loaded again)
+  and are kept per user on this PC; the plugin reads them as
+  `ctx.settings`. Needs shell `^2.5`. The pane lists every other plugin
+  under *No settings*, so a plugin missing there has none to set.
+- **A service the user picks.** A bundled or installed plugin with
+  `"binds": { "service": "<key of a service setting>", "grpc": [...] }`
+  calls the Consul service chosen in that setting; `ctx.service` names it.
+  Until one is chosen its calls fail with `NotBound`.
+- **Writing one:** [Writing a plugin](plugin_guide.md); the template is
+  `examples/plugins/service-caller/`.
 
 #### Plugins a service delivers
 
@@ -589,6 +714,19 @@ their Consul registration and serve the `ServiceGui` contract themselves.
   *Administrator → Plugins* ("Allowed on this PC"); the choice is kept per
   PC, per plugin, service and Consul: the same names in another Consul are
   another publisher and are asked for again.
+- **Asked when the service is opened.** An administrator who clicks such a
+  service in the sidebar gets a popup: the plugin, its version, what it
+  adds, what it may do and which other services it calls (read from its
+  `plugin.json`; no code runs, and a plugin that fails its checks is not
+  offered). **Install** allows it and opens its view; **Not now** shows the
+  service as usual and is remembered on this PC, with an *Install…* button
+  above the service's panel to change your mind. Once allowed, the bar
+  says what the service adds, with *Open*. In the User and Developer views
+  there is no popup, only a note that an administrator can turn it on.
+- **Remove** on an allowed service plugin (Administrator → Plugins, asks
+  first) withdraws the allowance: it is unloaded and no longer downloaded
+  or run, and opening the service offers it again. Its files stay, since
+  they are the service's GUI folder, which its panel uses too.
 - A service's plugin runs **only in sandboxed frames**: `"isolation":
   "frame"`, every contribution an `entry` module, no `shell` views or
   actions, no main-process code, no tile `kinds` (a kind would run with
@@ -641,7 +779,7 @@ in the developer inspector). A folder that is not a test project yet can be
 initialized; existing files are never moved or changed.
 
 **See what's in it:** *Developer → Test project → Project view*, or
-**Project** in the left pane's switcher (opening a project lands there too). The sidebar lists every file grouped into suites,
+**Project** in the nav rail (opening a project lands there too). The sidebar lists every file grouped into suites,
 resources, protos and configuration, each marked **gen** (generated),
 **starter**, **yours** or **manifest**. A generated file edited since the last
 export shows an amber dot, a deleted one a red dot. The overview shows the

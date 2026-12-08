@@ -2,7 +2,7 @@
 /**
  * endo-lint: check Bench Endoskeleton manifests before they ship.
  *
- *   node tools/endo-lint.js <file-or-dir> [...] [--shell 2.3.0] [--warn-as-error]
+ *   node tools/endo-lint.js <file-or-dir> [...] [--shell 2.5.0] [--warn-as-error]
  *                                        [--plugins <dir>] [--no-plugins]
  *
  * Files named component.json or plugin.json are linted; a directory is

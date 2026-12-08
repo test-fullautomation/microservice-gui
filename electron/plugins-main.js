@@ -15,6 +15,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const installer = require('./plugin-install');
 
 const GUI_ROOT = path.join(__dirname, '..');
 const BUNDLED_DIR = path.join(GUI_ROOT, 'web', 'plugins');
@@ -137,11 +138,29 @@ function shutdownWindowPlugins() {
   }
 }
 
-/** The IPC the renderer uses: list, allow/block, open. */
+/** Where installed plugins live, and what an install is checked against. */
+function installOpts(extra) {
+  const { app } = require('electron');
+  return Object.assign({ pluginsDir: path.join(app.getPath('userData'), 'plugins'), bundledDir: BUNDLED_DIR }, extra || {});
+}
+
+/** The IPC the renderer uses: list, allow/block, open, install from a folder. */
 function registerIpc(ipcMain, extra) {
   ipcMain.handle('plugin-window-list', async () => list());
   ipcMain.handle('plugin-allow', async (_e, req) => setAllowed(req && req.id, req && req.allowed));
   ipcMain.handle('plugin-open', async (_e, req) => openWindowPlugin(req && req.id, req && req.opts, extra));
+  // Install from a folder: pick it, check it (changes nothing), then copy it.
+  ipcMain.handle('plugin-install-pick', async (e) => {
+    const { BrowserWindow, dialog } = require('electron');
+    const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), {
+      title: 'Install a plugin from a folder', properties: ['openDirectory'],
+    });
+    return r.canceled || !r.filePaths.length ? null : r.filePaths[0];
+  });
+  ipcMain.handle('plugin-install-check', async (_e, req) => installer.checkPluginFolder(req && req.folder, installOpts()));
+  ipcMain.handle('plugin-install', async (_e, req) =>
+    installer.installPluginFolder(req && req.folder, installOpts({ replace: !!(req && req.replace) })));
+  ipcMain.handle('plugin-uninstall', async (_e, req) => installer.removeInstalledPlugin(req && req.id, installOpts()));
 }
 
 module.exports = { registerWindowPlugins, registerIpc, openWindowPlugin, shutdownWindowPlugins, list, setAllowed, BUNDLED_DIR };

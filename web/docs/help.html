@@ -12,12 +12,13 @@
     <a href="#getting-started">Getting Started</a>
     <a href="#services-mode">Services</a>
     <a href="#bench">Bench</a>
+    <a href="#sessions">Sessions</a>
     <a href="#developer">Developer tools</a>
     <a href="#test-projects">Test projects</a>
     <a href="#service-creator">Service Creator</a>
     <a href="#service-network">Service Network (Consul + Nomad)</a>
     <a href="#plugins">Plugins</a>
-    <a href="#settings">Settings</a>
+    <a href="#settings">Configuration</a>
     <a href="#troubleshooting">Troubleshooting</a>
     <a href="#more">More</a>
   </nav>
@@ -135,13 +136,13 @@
         (Electron) or in a browser; both use the same FastAPI bridge.
       </p>
       <figure class="docs-figure">
-        <img src="docs/img/services.png" alt="Manager GUI: ribbon with the User tab open, services sidebar on the left, the hello-demo service's component tiles on the right">
-        <figcaption>The main window &mdash; ribbon tabs in the navbar (the <em>User</em> tab open), services of the connected Consul on the left, the selected service's GUI on the right, and the Services / Bench / Project switcher at the bottom of the left pane.</figcaption>
+        <img src="docs/img/services.png" alt="Manager GUI: the nav rail at the left edge, the Sessions list in the left pane, the Sessions overview on the right, the status bar at the bottom">
+        <figcaption>The main window &mdash; the views in the nav rail at the left edge (here <em>Sessions</em>), the view's list in the left pane, its page on the right, ribbon tabs and the command search in the navbar, connection lights and the version in the status bar.</figcaption>
       </figure>
 
       <h3>First steps</h3>
       <ol>
-        <li><strong>Bridge</strong> &mdash; in the desktop app the bridge starts with the window; the <em>Bridge</em> LED on the <em>User</em> tab turns green.  If it stays red, press &#9654; next to it.</li>
+        <li><strong>Bridge</strong> &mdash; in the desktop app the bridge starts with the window; the <em>Bridge</em> light in the status bar (and on the <em>User</em> tab) turns green.  If it stays red, click it and press &#9654;.</li>
         <li><strong>Consul</strong> &mdash; <em>User &rarr; Service registry &rarr; Connect</em> and enter the Consul address (e.g. <code>http://127.0.0.1:8500</code>).  No Consul running yet?  <em>Administrator &rarr; Consul agent</em> starts one in dev mode.</li>
         <li><strong>A service</strong> &mdash; click it in the left pane.  Its GUI opens in the main area.</li>
       </ol>
@@ -165,19 +166,69 @@
         The ribbon folds away to leave room for the content and drops down
         when you click a tab; the <i class="bi bi-pin-angle"></i> pin on the
         right keeps it open.  Next to it: <i class="bi bi-bug"></i>
-        <em>Report Issue</em> (opens a pre-filled GitHub issue),
-        <i class="bi bi-question-circle"></i> this guide and
-        <i class="bi bi-gear"></i> <em>Settings</em>.
+        <em>Report Issue</em> (opens a pre-filled GitHub issue) and
+        <i class="bi bi-question-circle"></i> this guide.  In the desktop
+        app the navbar is also the title bar: drag it to move the window,
+        double-click it to maximize.
       </p>
 
-      <h3>The left pane</h3>
+      <h3>The nav rail and the left pane</h3>
       <p>
-        The switcher at its bottom picks what the pane lists:
+        The rail at the left edge picks the view:
         <strong>Services</strong> (the connected registries),
-        <strong>Bench</strong> (the modules of the shown composition) or
-        <strong>Project</strong> (the files of the open test project).
+        <strong>Bench</strong> (the modules of the shown composition),
+        <strong>Sessions</strong>, and <strong>Project</strong> (the files
+        of the open test project, in the developer view).  Plugins add their
+        views here.  The left pane next to it lists what the view shows.
         Switching never interrupts a running service GUI; coming back shows
-        it exactly as you left it.
+        it exactly as you left it.  At the rail's foot:
+        <i class="bi bi-moon"></i> the theme and <i class="bi bi-gear"></i>
+        <strong>Config</strong> (see <a href="#settings">Configuration</a>).
+      </p>
+
+      <h3>Command search and keys</h3>
+      <p>
+        <strong>Ctrl+K</strong> (or <em>Search commands&hellip;</em> in the
+        navbar) finds anything the window can do: a view, a ribbon button, a
+        service, a bench component, the theme.  Type a few letters, then
+        Enter.  It lists only what your view shows.
+      </p>
+      <table class="docs-info-table">
+        <tr><td>Ctrl+K, Ctrl+Shift+P</td><td>command search</td></tr>
+        <tr><td>Ctrl+1 / Ctrl+2</td><td>Services / Bench</td></tr>
+        <tr><td>Ctrl+,</td><td>Configuration</td></tr>
+        <tr><td>F1</td><td>this guide</td></tr>
+        <tr><td>Ctrl+R</td><td>reload the window</td></tr>
+      </table>
+      <p>Keys pressed inside a component's tile stay in that tile; click outside it first.</p>
+
+      <h3>The status bar</h3>
+      <p>
+        A light per connection &mdash; <em>Bridge</em>, <em>Consul</em>,
+        <em>Nomad</em>, with a word only when one is down or starting; click
+        one for its controls &mdash; and the GUI version (<em>dev</em> on a
+        <code>--dev</code> run).  Right-click the bar, or
+        <em>Config &rarr; Status bar</em>, to choose what it shows; a
+        <em>View summary</em> (on the Bench: how many components, and which
+        need a look) is there too.  A thin line under the navbar moves while
+        the Bench is composing.
+      </p>
+
+      <h3>Light and dark</h3>
+      <p>
+        <i class="bi bi-moon"></i> at the foot of the rail switches the
+        theme; <em>Config &rarr; Theme</em> also offers <em>System</em>
+        (follow Windows).  It applies at once and is kept per user.
+      </p>
+
+      <h3>Released features and <code>--dev</code></h3>
+      <p>
+        Started normally, the GUI shows only released features; the
+        Administrator and Developer areas are not released yet and stay
+        hidden.  The <em>DevAtServGUI (dev)</em> shortcut (or
+        <code>--dev</code>, or <code>DASGUI_DEV=1</code>) shows everything;
+        the status bar then says <em>dev</em>.  Starting it while the normal
+        GUI runs offers to restart in dev mode.
       </p>
     </section>
 
@@ -211,8 +262,8 @@
     <section class="docs-section" id="bench">
       <h2><i class="bi bi-grid-1x2"></i>Bench</h2>
       <p>
-        <em>User &rarr; Bench</em> (or <strong>Bench</strong> in the left
-        pane's switcher) shows the tiles of several services on one
+        <em>User &rarr; Bench</em> (or <strong>Bench</strong> in the nav
+        rail, Ctrl+2) shows the tiles of several services on one
         4-column stage.  Which services, in which order, is a
         <strong>composition</strong>; pick one in the <em>Bench</em> group.
       </p>
@@ -256,6 +307,28 @@
         <li><code>role</code> &mdash; <code>user</code>, <code>dev</code> or <code>admin</code>: the ribbon tab the bench selects while it shows this composition.  A composition is stored per bench and role (<em>endurance / user</em>), and the picker lists them that way.</li>
         <li>Compositions are stored per user in <code>%APPDATA%\devatservgui\compositions\</code> (on Linux <code>~/.config/devatservgui/compositions/</code>), or in the folder named by <code>MB_COMPOSITIONS_DIR</code>.</li>
         <li>The role applies to a whole composition, not to single tiles; for a different selection per role, store one composition per role.</li>
+      </ul>
+    </section>
+
+    <!-- Sessions -->
+    <section class="docs-section" id="sessions">
+      <h2><i class="bi bi-collection-play"></i>Sessions <small>(demo)</small></h2>
+      <p>
+        <strong>Sessions</strong> in the nav rail shows the test sessions of
+        every bench.  It is a demo of how a session manager becomes part of
+        the GUI: its data is simulated and its buttons control nothing &mdash;
+        they say what a real session manager would do.
+      </p>
+      <figure class="docs-figure">
+        <img src="docs/img/sessions.png" alt="One finished session: state and actions, progress, the steps (one skipped), the result and the log">
+        <figcaption>One session &mdash; state and actions, progress with the step boundaries, steps, result (or the devices, while it runs) and log.</figcaption>
+      </figure>
+      <ul>
+        <li><strong>The left pane</strong> lists the sessions, running first, then the finished ones with their verdicts.  Search by session, bench, DUT or software; <em>All / Running / Failed</em> narrows the list.</li>
+        <li><strong>The page</strong> without a chosen session is an overview: counts and pass rate, the running sessions as live cards, the finished ones in a grid.  Click one to open it.</li>
+        <li><strong>One session</strong> shows its state and actions (<em>Pause</em> and <em>Stop</em> while it runs, <em>Run again</em> and <em>Open report</em> when finished), the facts (bench, DUT, software, config set, times), the steps, the devices with live readings (running) or the result with the failed tests (finished), and the log with a filter, <em>debug</em> and <em>follow</em>.  <em>Sessions</em> above the title, or Esc, goes back.</li>
+        <li>Choosing a session in the pane or on the page shows it in both.</li>
+        <li>It is a demo and off by default: turn it on under <em>Administrator &rarr; Shell &rarr; Plugins</em>.</li>
       </ul>
     </section>
 
@@ -337,7 +410,7 @@
       <h3>Open, browse, export</h3>
       <ul>
         <li><strong>Open</strong> &mdash; <em>Developer &rarr; Test project &rarr; Open project</em>.  A folder that is not a test project yet can be initialized with the runner of your choice (the one whose files it already holds is preselected); existing files are never moved or changed.</li>
-        <li><strong>Browse</strong> &mdash; <em>Project view</em> (or <strong>Project</strong> in the left pane's switcher).  Every file is marked <em>gen</em> (generated), <em>starter</em>, <em>yours</em> or <em>manifest</em>; an amber dot means a generated file was edited since the last export, a red dot that it was deleted.</li>
+        <li><strong>Browse</strong> &mdash; <em>Project view</em> (or <strong>Project</strong> in the nav rail).  Every file is marked <em>gen</em> (generated), <em>starter</em>, <em>yours</em> or <em>manifest</em>; an amber dot means a generated file was edited since the last export, a red dot that it was deleted.</li>
         <li><strong>Export a service</strong> &mdash; select it, then <em>Developer &rarr; Add to project</em>.  You see a plan first &mdash; every file with its status and a diff for anything that would change &mdash; and nothing is written until you confirm.  The overview's <em>Re-export</em> refreshes a service later.</li>
       </ul>
 
@@ -529,7 +602,8 @@
       <table class="docs-info-table">
         <tr><td>Robot resources</td><td><em>Robot Resources</em> in the Developer tab's Build group</td></tr>
         <tr><td>Signal Graph Studio</td><td><em>Graph Studio</em> in the Build group; opens its own window (desktop app only)</td></tr>
-        <tr><td>Test projects</td><td>the <em>Project</em> view, the Project entry in the left pane, the <em>Test project</em> ribbon group</td></tr>
+        <tr><td>Sessions (demo)</td><td>the <em>Sessions</em> view in the nav rail, for every user (see <a href="#sessions">Sessions</a>)</td></tr>
+        <tr><td>Test projects</td><td>the <em>Project</em> view in the nav rail (developer view), the <em>Test project</em> ribbon group</td></tr>
         <tr><td>Flow view</td><td>the <em>Diagram</em> tab of flow files and run groups in the project view</td></tr>
         <tr><td>Robot grid</td><td>the <em>Grid</em> tab of suites and resources in the project view</td></tr>
         <tr><td>Charts</td><td>the <code>signal-strip</code> tile kind and the <em>Chart</em> drawer tab on the bench</td></tr>
@@ -538,13 +612,16 @@
         <li>Turning a plugin off removes what it added; tiles of its kinds and views it draws say which plugin to turn on.</li>
         <li>Plugin code runs in sandboxed frames, apart from the rest of the GUI.  Plugins that open their own window and may start processes (Graph Studio) run only when they are on the allow-list, set in the same dialog.</li>
         <li>Installed plugins live in <code>%APPDATA%\DevAtServGUI\plugins\&lt;id&gt;\</code> and win over a bundled plugin of the same id.</li>
+        <li><em>Install from folder&hellip;</em> in the same dialog checks a plugin folder first (its <code>plugin.json</code>, every module it names or imports, no links, at most 2000 files and 50&nbsp;MB) and lists what is wrong.  <em>Install</em> copies it and loads it at once; a plugin that is already installed offers <em>Replace</em>.</li>
+        <li><em>Remove</em> on an installed plugin unloads it and deletes its folder, after asking; a plugin of the same id that ships with the GUI comes back.</li>
+        <li>A service can bring its own plugin.  When an administrator opens such a service, a popup shows what the plugin adds and asks to install it: <em>Install</em> turns it on and opens its view, <em>Not now</em> shows the service as usual (an <em>Install&hellip;</em> button stays above its panel).  Other views only see a note.  <em>Remove</em> on its row in the Plugins dialog stops it on this PC; opening the service offers it again.</li>
       </ul>
     </section>
 
     <!-- Settings -->
     <section class="docs-section" id="settings">
-      <h2><i class="bi bi-gear"></i>Settings</h2>
-      <p>The <i class="bi bi-gear"></i> in the navbar opens them:</p>
+      <h2><i class="bi bi-gear"></i>Configuration</h2>
+      <p><i class="bi bi-gear"></i> <strong>Config</strong> at the foot of the nav rail (or Ctrl+,) opens it.  The list on the left picks a section (Up and Down move between them): <em>General</em> (view, theme, Python), <em>Service network</em> (Consul and Nomad executables), <em>Bridge &amp; broker</em>, <em>Startup</em> (desktop app) and <em>Plugins</em>.  <em>Save</em> saves every section at once.</p>
       <ul>
         <li><strong>View</strong> &mdash; what the GUI offers, as roles you combine:
           <ul>
@@ -553,11 +630,14 @@
             <li><em>Developer</em>: the Developer tab &mdash; Service Creator, test projects, the plugin views (such as Project) and the inspector.</li>
           </ul>
           It takes effect as soon as you save.  In <code>settings.json</code> it is the <code>view</code> key: <code>"user"</code>, <code>"user+admin"</code>, <code>"user+developer"</code>, <code>"user+admin+developer"</code> (or <code>"all"</code>; a list such as <code>["user", "admin"]</code> works too).  Without the key the GUI shows everything.  A browser-hosted GUI can also be opened with <code>?view=user+admin</code> in its address, which wins over the setting.  The view tidies the GUI for its audience; it does not restrict what the bridge allows.</li>
+        <li><strong>Theme</strong> &mdash; <em>Light</em>, <em>Dark</em> or <em>System</em> (follows Windows).  Applies at once, no Save needed; kept per user.</li>
+        <li><strong>Status bar</strong> &mdash; what the bar at the bottom shows: <em>Connections</em> (Bridge, Consul, Nomad), <em>View summary</em>, <em>Version</em>.  Applies at once; also by right-clicking the bar.</li>
         <li><strong>Python Path</strong> &mdash; the interpreter the desktop app starts the bridge with; also the default interpreter for test runs.</li>
         <li><strong>Consul executable</strong> / <strong>Nomad executable</strong> &mdash; used when starting a local agent from the Service Network view.  Looked up in this order: this setting, <code>PATH</code>, <code>%ProgramFiles%\HashiCorp\</code>.  Leave empty to use <code>PATH</code>.</li>
         <li><strong>Broker Host</strong> / <strong>Broker Port</strong> &mdash; the RabbitMQ broker of the legacy transport.</li>
         <li><strong>Bridge Port</strong> &mdash; where the FastAPI bridge listens (default <code>1112</code>).</li>
-        <li><strong>Startup</strong> (desktop app) &mdash; what to start when the GUI opens, so the services are ready without clicking through the bridge, Consul and Nomad: the bridge, a local Consul agent (dev mode, <code>127.0.0.1:8500</code>), a local Nomad agent (dev mode, <code>127.0.0.1:4646</code>), and the Nomad jobs to run, one file or folder per line (a folder runs every <code>.hcl</code> and <code>.nomad</code> file in it).  They start in that order; whatever is already running is used as it is, and the first step that fails stops the rest with its reason.  Consul, Nomad and the jobs need the bridge, so they start it too.  Nothing is stopped when the GUI closes.  Set <code>DASGUI_NO_AUTOSTART=1</code> to open the GUI once without these steps.</li>
+        <li><strong>Startup</strong> (desktop app) &mdash; what to start when the GUI opens, so the services are ready without clicking through the bridge, Consul and Nomad: the bridge, a local Consul agent (dev mode, <code>127.0.0.1:8500</code>), a local Nomad agent (dev mode, <code>127.0.0.1:4646</code>), and the Nomad jobs to run, top to bottom (a folder runs its <code>.hcl</code> and <code>.nomad</code> files by name).  Drag a job, or use its arrows (Alt+Up / Alt+Down), to reorder it; <em>Split into files</em> turns a folder into its files so they can be ordered too.  <em>Run startup now</em> runs the steps as set in the dialog, saved or not.  They start in that order; whatever is already running is used as it is, and the first step that fails stops the rest with its reason.  Consul, Nomad and the jobs need the bridge, so they start it too.  Nothing is stopped when the GUI closes.  Set <code>DASGUI_NO_AUTOSTART=1</code> to open the GUI once without these steps.</li>
+        <li><strong>Plugins</strong> &mdash; the settings plugins ask for, one block per plugin, then every other plugin under <em>No settings</em> with whether it is on and where it comes from.  A <em>Service</em> field picks the Consul service the plugin calls: it lists the services the GUI sees, or you type a name.  Applies at once, no Save needed: the plugin is loaded again and you stay on its view.  Kept per user on this PC.  Until a service is picked, the plugin's calls fail with <em>no service chosen</em>.</li>
       </ul>
     </section>
 
@@ -566,8 +646,8 @@
       <h2><i class="bi bi-wrench"></i>Troubleshooting</h2>
       <p>Quick lookups.  For the full symptom-indexed reference see <a href="https://github.com/test-fullautomation/python-microservice-base/blob/develop/docs/reference/troubleshooting.md" target="_blank">Troubleshooting</a> in the repository docs (<code>docs/reference/troubleshooting.md</code>).</p>
 
-      <h3>Bridge LED stays red</h3>
-      <p>The bridge didn't start.  In the desktop app press &#9654; next to the LED (<em>User</em> tab).  If port 1112 is taken, free it (<code>netstat -ano | findstr :1112</code>) or change <em>Settings &rarr; Bridge Port</em>.</p>
+      <h3>Bridge light stays red</h3>
+      <p>The bridge didn't start.  In the desktop app click <em>Bridge</em> in the status bar and press &#9654; next to the LED (<em>User</em> tab).  If port 1112 is taken, free it (<code>netstat -ano | findstr :1112</code>) or change <em>Config &rarr; Bridge Port</em>.</p>
 
       <h3>"Reflection RPC … failed: UNIMPLEMENTED" when clicking a service</h3>
       <p>The server doesn't ship <code>grpc++_reflection</code>.  The panel offers a proto-path field &mdash; enter the folder containing the service's <code>.proto</code> and click <strong>Use this path</strong>.  Permanent fix: rebuild the server with reflection enabled (the latest vcpkg overlay port forces this; re-run <code>init_vcpkg_overlay.bat --upgrade</code>).</p>

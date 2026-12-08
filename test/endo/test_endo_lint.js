@@ -51,7 +51,7 @@ const GOOD = {
 
 // ---------- baseline ----------
 check('good manifest: no issues at all', lint(GOOD).length === 0, lint(GOOD));
-check('SHELL_VERSION is 2.4.x (http.call)', /^2\.4\./.test(C.SHELL_VERSION));
+check('SHELL_VERSION is 2.5.x (plugin settings)', /^2\.5\./.test(C.SHELL_VERSION));
 
 // ---------- structure ----------
 {

@@ -355,13 +355,13 @@
     <tr><td><code>consul.exe</code> / <code>nomad.exe</code> the GUI may start</td>
         <td><code>settings.json</code> &rarr; <code>consulPath</code>, <code>nomadPath</code></td><td>unset</td></tr>
     <tr><td>Plugins allowed their own window and child processes</td>
-        <td><code>settings.json</code> &rarr; <code>windowPlugins</code></td><td>empty &mdash; nothing is allowed until you say so</td></tr>
+        <td><code>settings.json</code> &rarr; <code>windowPlugins</code></td><td>unset &mdash; the bundled ones (Graph Studio) are allowed, installed ones are not</td></tr>
     <tr><td>Consul agents to read</td>
         <td><strong>Connect</strong> in the ribbon (kept per user)</td><td>none</td></tr>
     <tr><td>Bench layouts</td>
         <td><code>%APPDATA%\devatservgui\compositions\&lt;bench&gt;\&lt;role&gt;.json</code>, or <code>MB_COMPOSITIONS_DIR</code></td><td>per user</td></tr>
     <tr><td>Installed plugins</td>
-        <td><code>%APPDATA%\DevAtServGUI\plugins\&lt;id&gt;\</code></td><td>the four bundled ones</td></tr>
+        <td><code>%APPDATA%\DevAtServGUI\plugins\&lt;id&gt;\</code>, or <em>Install from folder&hellip;</em> in Administrator &rarr; Plugins</td><td>none installed; seven ship with the GUI (the Sessions demo turned off)</td></tr>
     <tr><td>Who may call the bridge from a browser</td>
         <td><code>MB_BRIDGE_ALLOWED_ORIGINS</code>, <code>--allowed-origins</code>, or <code>config.json</code></td><td>loopback + the desktop app</td></tr>
   </tbody>
@@ -689,6 +689,16 @@
   <li><strong>The allow-list.</strong> A window plugin does nothing until
       someone ticks it on this machine. Turning a plugin off takes effect
       at once, and tiles that needed it say which plugin they need.</li>
+  <li><strong>Install from folder&hellip;</strong> checks a plugin folder
+      and lists what is wrong before anything is copied; <em>Install</em>
+      loads it at once, <em>Remove</em> takes it away again.</li>
+  <li><strong>A service can bring its own plugin.</strong> Click such a
+      service as an administrator: a popup says what the plugin adds and
+      what it may call. <em>Install</em> opens its view; <em>Not now</em>
+      shows the service as usual.</li>
+  <li><strong>Settings.</strong> A plugin's settings sit under
+      Configuration &rarr; Plugins; the template <code>service-caller</code>
+      lets the user pick the service it calls by its Consul name.</li>
 </ul>
 
 <h2 id="build">7 &middot; Build a service live</h2>
@@ -773,7 +783,7 @@
     <tr><td>Bundled plugins</td><td><code>web/plugins/&lt;id&gt;/plugin.json</code></td></tr>
     <tr><td>Compositions</td><td><code>%APPDATA%\devatservgui\compositions\</code></td></tr>
     <tr><td>Desktop settings</td><td><code>electron/settings.json</code></td></tr>
-    <tr><td>Shell API version</td><td><code>2.3.0</code> &mdash; manifests pin <code>^2.3</code></td></tr>
+    <tr><td>Shell API version</td><td><code>2.5.0</code> &mdash; manifests pin <code>^2.3</code> (<code>^2.4</code> for <code>http.call</code>, <code>^2.5</code> for settings)</td></tr>
   </tbody>
 </table>
 

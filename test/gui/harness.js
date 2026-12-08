@@ -42,6 +42,9 @@ const OUT = path.join(__dirname, 'output');
 // while covered (otherwise transitions freeze and screenshots come out empty).
 const USER_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-gui-probe-'));
 app.setPath('userData', USER_DATA);
+// The preload finds installed plugins in <DASGUI_USER_DATA>/plugins (main.js
+// sets it; without it, the source tree): the probe's profile, not the user's.
+process.env.DASGUI_USER_DATA = USER_DATA;
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
@@ -50,6 +53,9 @@ process.env.DASGUI_IS_PACKAGED = '0';
 // its Startup steps would start a bridge, Consul and Nomad on their real
 // ports.
 process.env.DASGUI_NO_AUTOSTART = '1';
+// Probes check every feature, released or not, as a --dev run shows them
+// (test_gui_release.js checks the released-only GUI).
+if (process.env.DASGUI_DEV === undefined) process.env.DASGUI_DEV = '1';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

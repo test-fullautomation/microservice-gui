@@ -359,6 +359,7 @@
       '</div>';
 
     container.appendChild(toastEl);
+    container.scrollTop = container.scrollHeight;   // the newest stays in view (the stack has a max height)
     var toast = new bootstrap.Toast(toastEl, { autohide: true, delay: 4000 });
     toast.show();
 
@@ -2642,6 +2643,7 @@
           _selectedService = { name: svc.name, infoKey: infoKey, consul: svcWithUrl, info: null };
           if (svc.gui) _openConsulServiceGui(_selectedService);
           else { _showServiceOverview(_selectedService); _refreshClassicPanelBtn(_selectedService); }
+          _servicePluginBar(_selectedService, true);
           if (_devMode) _renderInspector(_selectedService);
           // Visual selection across all groups
           document
@@ -2683,7 +2685,71 @@
     if (row) row.classList.add('active');
     if (svc.gui) _openConsulServiceGui(_selectedService, opts);
     else { _showServiceOverview(_selectedService); _refreshClassicPanelBtn(_selectedService); }
+    _servicePluginBar(_selectedService, false);
     if (_devMode) _renderInspector(_selectedService);
+  }
+
+  /**
+   * The plugin a service delivers, above its panel. Opened from the
+   * sidebar (`ask`), a plugin not allowed yet is offered to an
+   * administrator in a popup; Install allows it and opens its view, Not
+   * now shows the service as usual and is remembered (the bar keeps an
+   * Install button). Others see that an administrator can turn it on. An
+   * active plugin gets an Open link to its view.
+   */
+  function _servicePluginBar(sel, ask) {
+    var content = document.getElementById(DIV_NAME.SERVICE_CONTENT_DIV);
+    var bar = document.getElementById('servicePluginBar');
+    if (!bar && content && content.parentNode) {
+      bar = document.createElement('div');
+      bar.id = 'servicePluginBar';
+      bar.className = 'service-plugin-bar';
+      bar.hidden = true;
+      content.parentNode.insertBefore(bar, content);
+    }
+    var P = MM.endo && MM.endo.plugins;
+    if (!bar) return;
+    if (!P || !P.serviceOffer || !sel || !sel.consul || !sel.consul.gui) { bar.hidden = true; return; }
+    P.ready.then(function () {
+      if (_selectedService !== sel) return;
+      var o = P.serviceOffer(sel.name, sel.consul.consulUrl);
+      var hide = function () { bar.hidden = true; bar.innerHTML = ''; };
+      if (!o) { hide(); return; }
+      var name = '<strong>' + _escapeHtml(o.title) + '</strong>';
+      if (o.state === 'active' || o.state === 'loading') {
+        bar.innerHTML = '<i class="bi bi-puzzle me-2"></i><span>This service adds ' + name + ' to the GUI.</span>' +
+          (o.mode ? ' <button type="button" class="btn btn-sm btn-link p-0 ms-2" id="servicePluginOpen">Open</button>' : '');
+        var open = bar.querySelector('#servicePluginOpen');
+        if (open) open.addEventListener('click', function () { switchMode(o.mode); });
+      } else if (o.state === 'blocked' && o.canAllow) {
+        if (ask && !o.declined) {
+          hide();
+          P.askToAllow(sel.name, sel.consul.consulUrl).then(function (res) {
+            if (res === 'allowed') {
+              var now = P.serviceOffer(sel.name, sel.consul.consulUrl);
+              if (now && now.mode && _selectedService === sel) switchMode(now.mode);
+            }
+            _servicePluginBar(sel, false);
+          });
+          return;
+        }
+        bar.innerHTML = '<i class="bi bi-puzzle me-2"></i><span>This service offers the plugin <code>' + _escapeHtml(o.id) + '</code>.</span>' +
+          ' <button type="button" class="btn btn-sm btn-outline-primary ms-2" id="servicePluginInstall">Install…</button>';
+        bar.querySelector('#servicePluginInstall').addEventListener('click', function () {
+          P.askToAllow(sel.name, sel.consul.consulUrl, { force: true }).then(function (res) {
+            var now = P.serviceOffer(sel.name, sel.consul.consulUrl);
+            if (res === 'allowed' && now && now.mode && _selectedService === sel) switchMode(now.mode);
+            _servicePluginBar(sel, false);
+          });
+        });
+      } else if (o.state === 'blocked') {
+        bar.innerHTML = '<i class="bi bi-puzzle me-2"></i><span>This service offers the plugin <code>' + _escapeHtml(o.id) +
+          '</code>; an administrator can turn it on under Administrator &rarr; Plugins.</span>';
+      } else if (o.state === 'disabled') {
+        bar.innerHTML = '<i class="bi bi-puzzle me-2"></i><span>' + name + ' from this service is turned off under Administrator &rarr; Plugins.</span>';
+      } else { hide(); return; }
+      bar.hidden = _currentMode !== 'services';
+    });
   }
 
   /**
@@ -4937,6 +5003,8 @@
     var fleetContent = document.getElementById('fleetContent');
     var creatorContent = document.getElementById('creatorContent');
     if (serviceContent) serviceContent.style.display = mode === 'services' ? '' : 'none';
+    var pluginBar = document.getElementById('servicePluginBar');
+    if (pluginBar && pluginBar.innerHTML) pluginBar.hidden = mode !== 'services';
     if (fleetContent) fleetContent.style.display = mode === 'fleet' ? '' : 'none';
     if (creatorContent) creatorContent.style.display = mode === 'creator' ? '' : 'none';
     var testProjectContent = document.getElementById('testProjectContent');
@@ -8699,6 +8767,13 @@
 
   _wire('btnRibbonToggle', function () { _setRibbonPinned(!_ribbonPinned()); });
 
+  // Show one tab's commands without changing the view (the status bar's
+  // Bridge item opens the User tab, where the bridge is started and stopped).
+  MM.showRibbon = function (tab) {
+    _setRibbonTab(tab);
+    _openRibbon(tab);
+  };
+
   // Hide the dropped-down band after a command, a click anywhere else, Esc,
   // or focus leaving the window (clicks into an embedded GUI's iframe never
   // reach this document). Toggles and bridge buttons keep it open, since
@@ -8757,6 +8832,15 @@
       },
       switchMode: function (mode) { switchMode(mode); },
       currentMode: function () { return _currentMode; },
+      // Consul services the GUI sees now: the picker of a plugin's "service" setting.
+      consulServices: function () {
+        var out = [];
+        _connectedConsuls.forEach(function (conn) {
+          if (conn.alive === false) return;
+          (conn.services || []).forEach(function (svc) { if (svc && svc.name) out.push({ name: svc.name, consulUrl: conn.url }); });
+        });
+        return out;
+      },
       // A service's plugin folder, brought up to date like its panel (ADR-031).
       fetchServiceFiles: function (e) {
         return _fetchGuiFromService({ name: e.service }, { consulUrl: e.consulUrl }, e.folder);
@@ -8765,6 +8849,7 @@
     MM.endo.plugins.onChange(function (ev) {
       _syncSidebarSwitch();
       if (ev && ev.ready) return;
+      if (_selectedService) _servicePluginBar(_selectedService, false);
       // A file view may have come or gone: draw the open one again.
       if (_tpvViewState && _tpvViewState.tab !== 'script' && _tpvViewState.cacheRes) _tpvShowTab(_tpvViewState.tab);
       if (_tpgState && _tpgState.tab === 'diagram' && _tpgState.res) _tpgShowTab('diagram');
@@ -9426,10 +9511,81 @@
 
   var _settings = {};
   var settingsModal = null;
+  var _settingsPane = 'general';   // the pane shown when Configuration opens again
+
+  /** The panes of Configuration, in the order of its left-hand list. */
+  function _settingsPanes() {
+    var out = [
+      { id: 'general', title: 'General', icon: 'bi-sliders' },
+      { id: 'network', title: 'Service network', icon: 'bi-diagram-3' },
+      { id: 'bridge', title: 'Bridge & broker', icon: 'bi-hdd-network' }
+    ];
+    // The browser-hosted GUI starts nothing: the bridge serves it.
+    if (window.electronAPI) out.push({ id: 'startup', title: 'Startup', icon: 'bi-play-circle' });
+    if (_pluginSettingsShown()) out.push({ id: 'plugins', title: 'Plugins', icon: 'bi-puzzle' });
+    return out;
+  }
+
+  function _settingsPaneOpen(id, title) {
+    return '<section class="settings-pane" id="settingsPane-' + id + '" data-pane="' + id + '" role="tabpanel"' +
+      ' aria-labelledby="settingsTab-' + id + '"' + (id === _settingsPane ? '' : ' hidden') + '>' +
+      '<h6 class="settings-pane-title">' + _escapeHtml(title) + '</h6>';
+  }
+
+  function _settingsNavHtml(panes) {
+    return '<nav class="settings-nav nav flex-column nav-pills" role="tablist" aria-orientation="vertical" aria-label="Configuration sections">' +
+      panes.map(function (p) {
+        var on = p.id === _settingsPane;
+        return '<button type="button" class="nav-link' + (on ? ' active' : '') + '" id="settingsTab-' + p.id + '"' +
+          ' data-pane="' + p.id + '" role="tab" aria-controls="settingsPane-' + p.id + '" aria-selected="' + on + '"' +
+          (on ? '' : ' tabindex="-1"') + '>' +
+          '<i class="bi ' + p.icon + ' me-2" aria-hidden="true"></i>' + _escapeHtml(p.title) + '</button>';
+      }).join('') + '</nav>';
+  }
+
+  /** Show one pane of Configuration (its id: general, network, bridge, startup, plugins). */
+  function _showSettingsPane(id, focus) {
+    var form = document.getElementById('settingsForm');
+    if (!form || !form.querySelector('.settings-pane[data-pane="' + id + '"]')) return false;
+    _settingsPane = id;
+    form.querySelectorAll('.settings-pane').forEach(function (s) { s.hidden = s.getAttribute('data-pane') !== id; });
+    form.querySelectorAll('.settings-nav .nav-link').forEach(function (b) {
+      var on = b.getAttribute('data-pane') === id;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', String(on));
+      if (on) b.removeAttribute('tabindex'); else b.setAttribute('tabindex', '-1');
+      if (on && focus) b.focus();
+    });
+    var body = document.getElementById('settingsModalBody');
+    if (body) body.scrollTop = 0;
+    return true;
+  }
+
+  function _wireSettingsNav() {
+    var nav = document.querySelector('#settingsForm .settings-nav');
+    if (!nav) return;
+    nav.addEventListener('click', function (e) {
+      var b = e.target.closest('.nav-link');
+      if (b) _showSettingsPane(b.getAttribute('data-pane'));
+    });
+    // Up / Down (and Home / End) move between the sections, as in a tab list.
+    nav.addEventListener('keydown', function (e) {
+      var tabs = Array.prototype.slice.call(nav.querySelectorAll('.nav-link'));
+      var i = tabs.indexOf(document.activeElement);
+      if (i < 0) return;
+      var j = e.key === 'ArrowDown' ? (i + 1) % tabs.length : e.key === 'ArrowUp' ? (i - 1 + tabs.length) % tabs.length
+            : e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : -1;
+      if (j < 0) return;
+      e.preventDefault();
+      _showSettingsPane(tabs[j].getAttribute('data-pane'), true);
+    });
+  }
 
   function renderSettingsForm() {
     var body = document.getElementById('settingsModalBody');
     if (!body) return;
+    var panes = _settingsPanes();
+    if (!panes.some(function (p) { return p.id === _settingsPane; })) _settingsPane = 'general';
 
     // Show what is in effect: the address wins over the saved setting.
     var viewNow = _viewFromUrl || _parseView(_settings.view) || VIEW_ALL;
@@ -9440,20 +9596,31 @@
           '<label class="form-check-label" for="' + id + '"><strong>' + label + '</strong> &mdash; ' + desc + '</label>' +
         '</div>';
     };
+    // Without --dev an unreleased role cannot be switched on; the saved
+    // choice is kept (a disabled box keeps its state) for a dev run.
+    var unreleased = function (id) { return MM.release && !MM.release.allows(id); };
+    var notReleased = ' <span class="badge text-bg-secondary">not released: start with --dev</span>';
     body.innerHTML =
-      '<form id="settingsForm">' +
+      '<form id="settingsForm" class="settings-layout">' +
+        _settingsNavHtml(panes) +
+        '<div class="settings-panes">' +
+        _settingsPaneOpen('general', 'General') +
         '<div class="mb-3">' +
           '<div class="form-label fw-semibold">View</div>' +
           roleBox('settingViewUser', 'User', true, 'Services and Bench (always on)', true) +
           roleBox('settingViewAdmin', 'Administrator', viewNow.admin,
-                  'Consul, Nomad jobs and plugins', !!_viewFromUrl) +
+                  'Consul, Nomad jobs and plugins' + (unreleased('admin') ? notReleased : ''),
+                  !!_viewFromUrl || unreleased('admin')) +
           roleBox('settingViewDev', 'Developer', viewNow.developer,
-                  'Service Creator, test projects, plugin views and the inspector', !!_viewFromUrl) +
+                  'Service Creator, test projects, plugin views and the inspector' +
+                    (unreleased('developer') ? notReleased : ''),
+                  !!_viewFromUrl || unreleased('developer')) +
           '<div class="form-text">' + (_viewFromUrl
             ? 'Set by the page address (<code>?view=' + _viewString(_viewFromUrl) + '</code>).'
             : 'Takes effect when you save.') +
           '</div>' +
         '</div>' +
+        _themeChoiceHtml() +
         '<div class="mb-3">' +
           '<label for="settingPythonPath" class="form-label fw-semibold">Python Path</label>' +
           '<input type="text" class="form-control" id="settingPythonPath" ' +
@@ -9461,8 +9628,8 @@
           '<div class="form-text">Path to Python interpreter (used by Electron to spawn the bridge)</div>' +
         '</div>' +
 
-        '<hr>' +
-        '<h6 class="fw-semibold mb-3">Service infrastructure</h6>' +
+        '</section>' +
+        _settingsPaneOpen('network', 'Service network') +
         '<div class="form-text mb-3 small">' +
           'Lookup priority for each binary: <strong>this setting</strong> &rarr; ' +
           '<code>PATH</code> &rarr; default install location ' +
@@ -9496,8 +9663,8 @@
           '<div class="form-text">Used when starting the local Nomad agent from the Service Network tab.</div>' +
         '</div>' +
 
-        '<hr>' +
-        '<h6 class="fw-semibold mb-3">Bridge &amp; broker</h6>' +
+        '</section>' +
+        _settingsPaneOpen('bridge', 'Bridge & broker') +
         '<div class="row mb-3">' +
           '<div class="col">' +
             '<label for="settingBrokerHost" class="form-label fw-semibold">Broker Host</label>' +
@@ -9519,8 +9686,8 @@
 
         // The browser-hosted GUI starts nothing: the bridge serves it.
         (window.electronAPI ? (
-          '<hr>' +
-          '<h6 class="fw-semibold mb-3">Startup</h6>' +
+          '</section>' +
+          _settingsPaneOpen('startup', 'Startup') +
           '<div class="form-text mb-2 small">' +
             'What to start when the GUI opens. Anything already running is used as it is; ' +
             'nothing is stopped when the GUI closes. Consul, Nomad and jobs need the bridge, ' +
@@ -9532,26 +9699,106 @@
             _startupBox('settingAutoNomad', 'Start a local Nomad agent (dev mode, 127.0.0.1:4646)', _settings.autoStartNomad) +
           '</div>' +
           '<div class="mb-3">' +
-            '<label for="settingAutoJobs" class="form-label fw-semibold">Nomad jobs to run</label>' +
-            '<textarea class="form-control font-monospace small" id="settingAutoJobs" rows="3" ' +
-              'placeholder="One job file (.hcl, .nomad) or folder of them per line">' +
+            '<div class="form-label fw-semibold" id="settingAutoJobsLabel">Nomad jobs to run</div>' +
+            // The list is drawn from this field and writes back to it (one entry per line).
+            '<textarea class="d-none" id="settingAutoJobs" aria-hidden="true" tabindex="-1">' +
               _escapeHtml((_settings.autoStartJobs || []).join('\n')) +
             '</textarea>' +
-            (window.electronAPI && window.electronAPI.showOpenDialog ?
-              '<div class="mt-1">' +
-                '<button class="btn btn-sm btn-outline-secondary me-1" type="button" id="btnAddJobFile">' +
-                  '<i class="bi bi-file-earmark-plus me-1"></i>Add file&hellip;</button>' +
-                '<button class="btn btn-sm btn-outline-secondary" type="button" id="btnAddJobFolder">' +
-                  '<i class="bi bi-folder-plus me-1"></i>Add folder&hellip;</button>' +
-              '</div>' : '') +
-            '<div class="form-text">Run in this order once Nomad is up. A folder runs every ' +
-              '<code>.hcl</code> and <code>.nomad</code> file in it.</div>' +
+            '<ol class="startup-jobs list-unstyled mb-2" id="startupJobList" aria-labelledby="settingAutoJobsLabel"></ol>' +
+            '<div class="input-group input-group-sm">' +
+              '<input type="text" class="form-control font-monospace" id="startupJobPath" ' +
+                'placeholder="Path of a job file (.hcl, .nomad) or a folder of them" aria-label="Job file or folder path">' +
+              '<button class="btn btn-outline-secondary" type="button" id="btnAddJobPath">Add</button>' +
+              (window.electronAPI && window.electronAPI.showOpenDialog ?
+                '<button class="btn btn-outline-secondary" type="button" id="btnAddJobFile">' +
+                  '<i class="bi bi-file-earmark-plus me-1"></i>File&hellip;</button>' +
+                '<button class="btn btn-outline-secondary" type="button" id="btnAddJobFolder">' +
+                  '<i class="bi bi-folder-plus me-1"></i>Folder&hellip;</button>' : '') +
+            '</div>' +
+            '<div class="form-text">Run from top to bottom once Nomad is up. Drag a row, or use its arrows, to change the order. ' +
+              'A folder runs its <code>.hcl</code> and <code>.nomad</code> files by name; <em>Split into files</em> lists them separately so you can order them too.</div>' +
+          '</div>' +
+          '<div class="startup-run d-flex align-items-center flex-wrap gap-2 pt-2 border-top">' +
+            '<button class="btn btn-sm btn-primary" type="button" id="btnRunStartup">' +
+              '<i class="bi bi-play-fill me-1"></i>Run startup now</button>' +
+            '<span class="small text-body-secondary" id="startupRunStatus" role="status" aria-live="polite">' +
+              'Runs the steps above as set here, saved or not. What is already running is used; nothing is stopped.</span>' +
           '</div>'
         ) : '') +
+
+        // Settings plugins declare (contributes.settings), e.g. the service
+        // a plugin calls. They apply at once (plugins.js), so need no Save.
+        '</section>' +
+        (_pluginSettingsShown() ? (
+          _settingsPaneOpen('plugins', 'Plugins').replace('<h6 class="settings-pane-title">', '<h6 class="settings-pane-title" id="settingPluginsTitle">') +
+          '<div class="form-text mb-3">Settings of the plugins in this GUI. A change applies at once: ' +
+            'the plugin is loaded again, no Save needed. Kept per user on this PC.</div>' +
+          '<div id="settingPlugins"></div>' +
+          '</section>'
+        ) : '') +
+        '</div>' +
       '</form>';
 
+    _wireSettingsNav();
     _wireSettingsBrowseButtons();
     _wireStartupButtons();
+    _wireThemeChoice();
+    if (_pluginSettingsShown()) MM.endo.plugins.renderSettings(document.getElementById('settingPlugins'));
+  }
+
+  /** The Plugins pane: every plugin, with the settings of those that have any. */
+  function _pluginSettingsShown() {
+    return !!(MM.endo && MM.endo.plugins && MM.endo.plugins.renderSettings);
+  }
+
+  // Theme: light, dark or the system's. Applies at once (js/Theme.js keeps
+  // it per user), so it needs no Save.
+  function _themeChoiceHtml() {
+    if (!MM.theme) return '';
+    var now = MM.theme.get();
+    var opt = function (value, label) {
+      var id = 'settingTheme_' + value;
+      return '<input type="radio" class="btn-check" name="settingTheme" id="' + id + '" value="' + value + '"' +
+        (now === value ? ' checked' : '') + '>' +
+        '<label class="btn btn-outline-primary btn-sm" for="' + id + '">' + label + '</label>';
+    };
+    return '<div class="mb-3">' +
+        '<div class="form-label fw-semibold">Theme</div>' +
+        '<div class="btn-group" role="group" aria-label="Theme">' +
+          opt('light', '<i class="bi bi-sun me-1"></i>Light') +
+          opt('dark', '<i class="bi bi-moon me-1"></i>Dark') +
+          opt('system', '<i class="bi bi-circle-half me-1"></i>System') +
+        '</div>' +
+        '<div class="form-text">Applies at once. Also: Ctrl+K, "theme".</div>' +
+      '</div>' +
+      _statusBarChoiceHtml();
+  }
+
+  // What the status bar shows (js/StatusBar.js); also by right-clicking it.
+  function _statusBarChoiceHtml() {
+    if (!MM.statusBar || !MM.statusBar.ITEMS) return '';
+    var on = MM.statusBar.items();
+    return '<div class="mb-3">' +
+        '<div class="form-label fw-semibold">Status bar</div>' +
+        MM.statusBar.ITEMS.map(function (g) {
+          var id = 'settingStatus_' + g.key;
+          return '<div class="form-check">' +
+            '<input class="form-check-input" type="checkbox" id="' + id + '" data-status-item="' + g.key + '"' +
+              (on[g.key] ? ' checked' : '') + '>' +
+            '<label class="form-check-label" for="' + id + '">' + _escapeHtml(g.label) +
+              ' <span class="text-body-secondary">&mdash; ' + _escapeHtml(g.hint) + '</span></label></div>';
+        }).join('') +
+        '<div class="form-text">Applies at once. Also: right-click the status bar.</div>' +
+      '</div>';
+  }
+
+  function _wireThemeChoice() {
+    document.querySelectorAll('input[name="settingTheme"]').forEach(function (r) {
+      r.addEventListener('change', function () { if (r.checked && MM.theme) MM.theme.set(r.value); });
+    });
+    document.querySelectorAll('input[data-status-item]').forEach(function (c) {
+      c.addEventListener('change', function () { MM.statusBar.show(c.getAttribute('data-status-item'), c.checked); });
+    });
   }
 
   function _startupBox(id, label, on) {
@@ -9561,8 +9808,213 @@
       '</div>';
   }
 
+  // ---- Startup: the ordered job list (#settingAutoJobs holds it, one entry per line)
+
+  function _startupJobs() {
+    var ta = document.getElementById('settingAutoJobs');
+    return ta ? ta.value.split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean) : [];
+  }
+
+  function _setStartupJobs(list, focusIndex, focusSel) {
+    var ta = document.getElementById('settingAutoJobs');
+    if (!ta) return;
+    var seen = {};
+    ta.value = list.filter(function (l) { if (!l || seen[l]) return false; seen[l] = true; return true; }).join('\n');
+    _renderStartupJobs(focusIndex, focusSel);
+  }
+
+  var _jobInfoSeq = 0;
+  /** Draw the job list: one row per entry, a folder with the files it runs. */
+  function _renderStartupJobs(focusIndex, focusSel) {
+    var ol = document.getElementById('startupJobList');
+    if (!ol) return;
+    var jobs = _startupJobs();
+    if (!jobs.length) {
+      ol.innerHTML = '<li class="startup-jobs-empty small text-body-secondary">No jobs: add a file or a folder below.</li>';
+      return;
+    }
+    var btn = function (cls, icon, label, disabled) {
+      return '<button type="button" class="btn btn-sm btn-link startup-job-btn ' + cls + '"' + (disabled ? ' disabled' : '') +
+        ' title="' + label + '" aria-label="' + label + '"><i class="bi ' + icon + '"></i></button>';
+    };
+    ol.innerHTML = jobs.map(function (j, i) {
+      var name = j.split(/[\\\/]/).filter(Boolean).pop() || j;
+      return '<li class="startup-job" draggable="true" data-index="' + i + '">' +
+        '<div class="startup-job-row">' +
+          '<span class="startup-job-grip" aria-hidden="true"><i class="bi bi-grip-vertical"></i></span>' +
+          '<span class="startup-job-num">' + (i + 1) + '</span>' +
+          '<i class="bi bi-file-earmark-code startup-job-icon" aria-hidden="true"></i>' +
+          '<span class="startup-job-path" title="' + _escapeHtml(j) + '"><span class="startup-job-name">' + _escapeHtml(name) + '</span>' +
+            '<span class="startup-job-dir">' + _escapeHtml(j) + '</span></span>' +
+          '<span class="startup-job-actions">' +
+            btn('startup-job-split d-none', 'bi-list-nested', 'Split into files') +
+            btn('startup-job-up', 'bi-arrow-up', 'Move up', i === 0) +
+            btn('startup-job-down', 'bi-arrow-down', 'Move down', i === jobs.length - 1) +
+            btn('startup-job-remove', 'bi-x-lg', 'Remove') +
+          '</span>' +
+        '</div>' +
+        '<div class="startup-job-files small"></div>' +
+      '</li>';
+    }).join('');
+    if (focusSel != null && focusIndex != null) {
+      var row = ol.querySelector('.startup-job[data-index="' + focusIndex + '"]');
+      var target = row && (row.querySelector(focusSel + ':not([disabled])') || row.querySelector('.startup-job-actions .btn:not([disabled])'));
+      if (target) target.focus();
+    }
+    // What each entry is (file, folder and its files, missing): filled in when known.
+    var api = window.electronAPI;
+    if (!api || typeof api.listJobEntries !== 'function') return;
+    var seq = ++_jobInfoSeq;
+    Promise.resolve(api.listJobEntries(jobs)).then(function (infos) {
+      if (seq !== _jobInfoSeq) return;
+      (infos || []).forEach(function (info, i) {
+        var li = ol.querySelector('.startup-job[data-index="' + i + '"]');
+        if (!li) return;
+        li.setAttribute('data-kind', info.kind);
+        var icon = li.querySelector('.startup-job-icon');
+        var files = li.querySelector('.startup-job-files');
+        if (info.kind === 'folder') {
+          icon.className = 'bi bi-folder2 startup-job-icon';
+          var n = (info.files || []).length;
+          files.innerHTML = n
+            ? '<span class="text-body-secondary">Runs ' + n + ' file' + (n === 1 ? '' : 's') + ' in this order: </span>' +
+              info.files.map(function (f) { return '<code>' + _escapeHtml(f.split(/[\\\/]/).pop()) + '</code>'; }).join(' &rarr; ')
+            : '<span class="text-danger">' + _escapeHtml(info.error || 'no .hcl or .nomad files in this folder') + '</span>';
+          var split = li.querySelector('.startup-job-split');
+          if (n) { split.classList.remove('d-none'); split.setAttribute('data-files', JSON.stringify(info.files)); }
+        } else if (info.kind === 'missing') {
+          icon.className = 'bi bi-exclamation-triangle text-warning startup-job-icon';
+          files.innerHTML = '<span class="text-warning">Not found</span>';
+        }
+      });
+    }).catch(function () { /* the list still works without the details */ });
+  }
+
+  /** Move, remove, split, drag and drop rows of the job list; Add a typed path. */
+  function _wireStartupJobs() {
+    var ol = document.getElementById('startupJobList');
+    if (!ol) return;
+    _renderStartupJobs();
+    var move = function (from, to, focusSel) {
+      var jobs = _startupJobs();
+      if (to < 0 || to >= jobs.length || from === to) return;
+      var item = jobs.splice(from, 1)[0];
+      jobs.splice(to, 0, item);
+      _setStartupJobs(jobs, to, focusSel);
+    };
+    ol.addEventListener('click', function (e) {
+      var b = e.target.closest('.startup-job-btn');
+      if (!b || b.disabled) return;
+      var i = Number(b.closest('.startup-job').getAttribute('data-index'));
+      var jobs = _startupJobs();
+      if (b.classList.contains('startup-job-up')) move(i, i - 1, '.startup-job-up');
+      else if (b.classList.contains('startup-job-down')) move(i, i + 1, '.startup-job-down');
+      else if (b.classList.contains('startup-job-remove')) { jobs.splice(i, 1); _setStartupJobs(jobs, Math.min(i, jobs.length - 1), '.startup-job-remove'); }
+      else if (b.classList.contains('startup-job-split')) {
+        var files = JSON.parse(b.getAttribute('data-files') || '[]');
+        jobs.splice.apply(jobs, [i, 1].concat(files));
+        _setStartupJobs(jobs, i, '.startup-job-down');
+      }
+    });
+    // Alt+Up / Alt+Down on a row's button moves the row, as the arrows do.
+    ol.addEventListener('keydown', function (e) {
+      if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+      var li = e.target.closest('.startup-job');
+      if (!li) return;
+      e.preventDefault();
+      var i = Number(li.getAttribute('data-index'));
+      move(i, e.key === 'ArrowUp' ? i - 1 : i + 1, e.key === 'ArrowUp' ? '.startup-job-up' : '.startup-job-down');
+    });
+    var dragFrom = -1;
+    ol.addEventListener('dragstart', function (e) {
+      var li = e.target.closest && e.target.closest('.startup-job');
+      if (!li) return;
+      dragFrom = Number(li.getAttribute('data-index'));
+      li.classList.add('dragging');
+      try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(dragFrom)); } catch (x) { /* older engines */ }
+    });
+    ol.addEventListener('dragover', function (e) {
+      if (dragFrom < 0) return;
+      var li = e.target.closest('.startup-job');
+      if (!li) return;
+      e.preventDefault();
+      ol.querySelectorAll('.drop-before, .drop-after').forEach(function (x) { x.classList.remove('drop-before', 'drop-after'); });
+      var r = li.getBoundingClientRect();
+      li.classList.add(e.clientY < r.top + r.height / 2 ? 'drop-before' : 'drop-after');
+    });
+    ol.addEventListener('drop', function (e) {
+      if (dragFrom < 0) return;
+      var li = e.target.closest('.startup-job');
+      if (!li) return;
+      e.preventDefault();
+      var to = Number(li.getAttribute('data-index'));
+      if (li.classList.contains('drop-after')) to++;
+      if (to > dragFrom) to--;
+      var from = dragFrom;
+      dragFrom = -1;
+      move(from, to);
+    });
+    ol.addEventListener('dragend', function () {
+      dragFrom = -1;
+      ol.querySelectorAll('.dragging, .drop-before, .drop-after').forEach(function (x) { x.classList.remove('dragging', 'drop-before', 'drop-after'); });
+    });
+    var input = document.getElementById('startupJobPath');
+    var add = function () {
+      var v = input && input.value.trim().replace(/^"(.*)"$/, '$1');
+      if (!v) return;
+      _setStartupJobs(_startupJobs().concat([v]));
+      input.value = '';
+      input.focus();
+    };
+    var addBtn = document.getElementById('btnAddJobPath');
+    if (addBtn) addBtn.addEventListener('click', add);
+    if (input) input.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); add(); } });
+  }
+
+  /** The Startup steps as set in the form now (saved or not). */
+  function _startupFromForm() {
+    var on = function (id) { var el = document.getElementById(id); return !!(el && el.checked); };
+    var val = function (id) { var el = document.getElementById(id); return el ? el.value.trim() : ''; };
+    return Object.assign({}, _settings, {
+      autoStartBridge: on('settingAutoBridge'),
+      autoStartConsul: on('settingAutoConsul'),
+      autoStartNomad: on('settingAutoNomad'),
+      autoStartJobs: _startupJobs(),
+      consulPath: val('settingConsulPath') || _settings.consulPath,
+      nomadPath: val('settingNomadPath') || _settings.nomadPath
+    });
+  }
+
+  function _wireRunStartup() {
+    var btn = document.getElementById('btnRunStartup');
+    var status = document.getElementById('startupRunStatus');
+    if (!btn || !status) return;
+    btn.addEventListener('click', function () {
+      if (!MM.autoStart || typeof MM.autoStart.run !== 'function') return;
+      var s = _startupFromForm();
+      if (!s.autoStartBridge && !s.autoStartConsul && !s.autoStartNomad && !s.autoStartJobs.length) {
+        status.className = 'small text-warning';
+        status.textContent = 'Nothing to run: tick a step or add a job above.';
+        return;
+      }
+      btn.disabled = true;
+      status.className = 'small text-body-secondary';
+      status.innerHTML = '<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Running startup&hellip;';
+      Promise.resolve(MM.autoStart.run(s)).then(function (r) {
+        r = r || {};
+        status.className = 'small ' + (r.ok === false ? 'text-danger' : 'text-success');
+        status.textContent = r.message || (r.ran ? 'Done.' : 'Nothing to run.');
+      }, function (e) {
+        status.className = 'small text-danger';
+        status.textContent = (e && e.message) || String(e);
+      }).then(function () { btn.disabled = false; });
+    });
+  }
+
   // Add file / Add folder append the picked paths to the job list.
   function _wireStartupButtons() {
+    _wireStartupJobs();
+    _wireRunStartup();
     if (!window.electronAPI || !window.electronAPI.showOpenDialog) return;
 
     function pick(properties, filters) {
@@ -9572,13 +10024,7 @@
         filters: filters
       }).then(function (result) {
         if (!result || result.canceled || !result.filePaths) return;
-        var input = document.getElementById('settingAutoJobs');
-        if (!input) return;
-        var lines = input.value.split(/\r?\n/).filter(function (l) { return l.trim(); });
-        result.filePaths.forEach(function (p) {
-          if (lines.indexOf(p) < 0) lines.push(p);
-        });
-        input.value = lines.join('\n');
+        _setStartupJobs(_startupJobs().concat(result.filePaths));
       }).catch(function (err) {
         console.error('[settings] Browse dialog failed:', err);
       });
@@ -9643,7 +10089,9 @@
     }
   }
 
-  function openSettings() {
+  /** Open Configuration, on `pane` when given (general, network, bridge, startup, plugins). */
+  function openSettings(pane) {
+    if (typeof pane === 'string') _settingsPane = pane;
     renderSettingsForm();
     if (!settingsModal) {
       settingsModal = new bootstrap.Modal(document.getElementById('settingsModal'));
@@ -9799,6 +10247,13 @@
     if (!_roles) return true;
     if (mode === 'services' || mode === 'bench' || mode === '__help__') return true;
     if (mode === 'fleet') return _roles.admin;
+    // A plugin's view: the role its navigator names (plugins.js sets data-role).
+    var tab = /^plugin:/.test(mode) && Array.prototype.filter.call(
+      document.querySelectorAll('#sidebarSwitch .sidebar-switch-tab[data-mode]'),
+      function (b) { return b.getAttribute('data-mode') === mode; })[0];
+    var role = tab ? tab.getAttribute('data-role') : '';
+    if (role === 'user') return true;
+    if (role === 'admin') return _roles.admin;
     return _roles.developer;   // Service Creator, test projects, plugin views
   }
 
@@ -9810,7 +10265,10 @@
   }
 
   function applyView(r) {
-    _roles = { admin: !!r.admin, developer: !!r.developer };
+    // Without --dev, unreleased areas stay hidden whatever the view says
+    // (web/js/Release.js).
+    var allows = function (id) { return !MM.release || MM.release.allows(id); };
+    _roles = { admin: !!r.admin && allows('admin'), developer: !!r.developer && allows('developer') };
     document.body.classList.toggle('view-no-admin', !_roles.admin);
     document.body.classList.toggle('view-no-dev', !_roles.developer);
     if (!_roles.developer) {
@@ -9848,6 +10306,7 @@
       openSettings();
     });
   }
+  MM.openSettings = openSettings;
 
   var btnSettingsSave = document.getElementById('btnSettingsSave');
   if (btnSettingsSave) {

@@ -323,8 +323,15 @@
     var comp = state.comp;
     state.signature = signatureOf(services());
     state.dirty = false;
-    teardown();   // the old tiles stop before their DOM goes (R5)
-    el.innerHTML = '<div class="bench-loading"><span class="spinner-border spinner-border-sm me-2"></span>Composing the bench…</div>';
+    // The old tiles stay (and keep running) until the new ones are drawn:
+    // no blank stage on every reload. draw() stops them before their DOM
+    // goes (R5). Only the very first bench says it is composing.
+    if (!el.querySelector('.bench')) {
+      teardown();
+      el.innerHTML = '<div class="bench-loading"><span class="spinner-border spinner-border-sm me-2"></span>Composing the bench…</div>';
+    }
+    var busy = function (on) { if (MM.statusBar) MM.statusBar.busy('bench', on); };
+    busy(true);
 
     return lintComp(comp).then(function (compIssues) {
       if (token !== state.token) return null;
@@ -343,30 +350,78 @@
       draw(el);
       if (!state.active) state.group.suspend();
       if (hooks.setRibbonTab && state.active && comp.role) hooks.setRibbonTab(comp.role);
+    }).then(function () {
+      if (token === state.token) busy(false);   // a newer render keeps the line
+    }, function (err) {
+      if (token === state.token) busy(false);
+      throw err;
     });
   }
 
-  function compHeadHtml() {
-    var comp = state.comp || {};
+  function compIssueLists() {
     var errs = state.compIssues.filter(function (i) { return i.severity === 'error'; });
     var warns = state.compIssues.concat(state.orderIssues || []).concat(
       state.modules.reduce(function (a, m) { return a.concat(m.warnings || []); }, []))
       .filter(function (i) { return i.severity === 'warn'; });
+    return { errs: errs, warns: warns };
+  }
+
+  /** The bench's title, where it is stored and whether it passes: in the navbar. */
+  function compTitleHtml() {
+    var comp = state.comp || {};
+    var l = compIssueLists();
     var sel = state.selection;
     var where = state.stored
       ? esc(sel.bench) + ' · ' + esc(ROLE_LABEL[sel.role] || sel.role)
       : 'not saved';
-    var badge = errs.length
-      ? '<span class="endo-lint bad">refused · ' + errs.length + ' error' + (errs.length > 1 ? 's' : '') + '</span>'
-      : warns.length
-        ? '<span class="endo-lint warn">' + warns.length + ' warning' + (warns.length > 1 ? 's' : '') + '</span>'
+    var badge = l.errs.length
+      ? '<span class="endo-lint bad">refused · ' + l.errs.length + ' error' + (l.errs.length > 1 ? 's' : '') + '</span>'
+      : l.warns.length
+        ? '<span class="endo-lint warn">' + l.warns.length + ' warning' + (l.warns.length > 1 ? 's' : '') + '</span>'
         : '<span class="endo-lint ok">composition passes</span>';
     return '<div class="bench-head">' +
-      '<h5>' + esc(comp.title || comp.composition || 'Bench') + '</h5>' +
+      '<span class="bench-title">' + esc(comp.title || comp.composition || 'Bench') + '</span>' +
       '<span class="endo-id">' + esc(comp.composition || '') + ' · ' + where + '</span>' +
       badge +
-      '</div>' +
-      (state.note ? '<div class="bench-note">' + esc(state.note) + '</div>' : '') +
+      '</div>';
+  }
+
+  /** How many components the bench shows, and how many need a look: in the status bar. */
+  function compSummaryHtml() {
+    var n = state.modules.length;
+    var count = {};
+    state.modules.forEach(function (m) { if (m.state !== 'ok') count[m.state] = (count[m.state] || 0) + 1; });
+    var parts = ['<b>' + n + '</b> component' + (n === 1 ? '' : 's')];
+    Object.keys(count).forEach(function (st) {
+      var cls = st === 'refused' || st === 'error' ? 'bad' : 'warn';
+      parts.push('<span class="' + cls + '">' + count[st] + ' ' + esc(STATE_LABEL[st] || st) + '</span>');
+    });
+    var plugins = (state.comp && state.comp.plugins) || [];
+    if (plugins.length && MM.endo.plugins) {
+      var off = plugins.filter(function (id) { return MM.endo.plugins.state(id) !== 'active'; }).length;
+      parts.push(off ? '<span class="warn">' + off + ' of ' + plugins.length + ' plugins not active</span>'
+                     : plugins.length + ' plugin' + (plugins.length === 1 ? '' : 's'));
+    }
+    return parts.join(' · ');
+  }
+
+  /** While the bench is the view: its title in the navbar, its summary in the status bar. */
+  function drawContext() {
+    var on = state.active && !!state.comp;
+    var bar = document.getElementById('navbarContext');
+    if (bar) {
+      bar.hidden = !on;
+      bar.innerHTML = on ? compTitleHtml() : '';
+    }
+    if (MM.statusBar) MM.statusBar.setContext(on ? compSummaryHtml() : '');
+  }
+
+  /** Above the stage: only what needs reading (note, warnings, refusal). */
+  function compHeadHtml() {
+    var l = compIssueLists();
+    var errs = l.errs;
+    var warns = l.warns;
+    return (state.note ? '<div class="bench-note">' + esc(state.note) + '</div>' : '') +
       (warns.length && !errs.length ? '<details class="endo-warns"><summary>Warnings</summary>' + MM.endo.issuesListHtml(warns) + '</details>' : '') +
       (errs.length ? '<div class="endo-refused" role="alert"><strong>The shell refused this composition.</strong> ' +
         'Fix it in <em>Edit composition</em>:' + MM.endo.issuesListHtml(errs) + '</div>' : '');
@@ -441,6 +496,7 @@
     if (shaped) instances.push(MM.endo.shapeStage(stage));
 
     drawStatus();
+    drawContext();
     drawNav();
     drawDrawer();
     addRibbonGroups();
@@ -1364,6 +1420,7 @@
     if (on === state.active) return;
     state.active = on;
     syncRibbonGroups();
+    drawContext();
     if (on) {
       if (state.dirty || signatureOf(services()) !== state.signature) { reload(); return; }
       if (state.group) state.group.resume();
@@ -1412,6 +1469,15 @@
     selection: selectionInfo,
     reload: reload,
     choose: choose,
+    /** Select a component's tile and show its details (the command palette). */
+    focus: selectComponent,
+    /** The components on the bench, for the command palette. */
+    components: function () {
+      return state.modules.map(function (m) {
+        return { id: K().moduleId(m), title: (m.manifest && m.manifest.title) || '',
+                 service: (m.entry && m.entry.service) || '', state: m.state };
+      });
+    },
     /** For probes and tests: what the bench currently shows. */
     snapshot: function () {
       return {

@@ -121,7 +121,7 @@ Windows/Linux CI smoke steps must pass before publishing these packages.
 For a sibling checkout, add to the consuming repository's `MODULE.bazel`:
 
 ```starlark
-bazel_dep(name = "microservice_gui", version = "2.2.0")
+bazel_dep(name = "microservice_gui", version = "2.5.0")
 local_path_override(
   module_name = "microservice_gui",
   path = "../microservice-gui",
@@ -286,6 +286,9 @@ beyond a quick lookup.
   scaffold-generation wizard, with screenshots of each step
 - **[Bench demo](docs/md/bench_demo.md)** — a ten-minute walkthrough of
   the bench on live services, with the job that deploys them
+- **[Writing a plugin](docs/md/plugin_guide.md)** — hand-off for plugin
+  developers: the template, the manifest, settings and the service the
+  user picks, the `ctx`, what users see before installing, the checklist
 - **[Guided tour](docs/html/tour.html)** — a tour program for an audience:
   the GUI, its configuration, what a service must provide, and building one
   live

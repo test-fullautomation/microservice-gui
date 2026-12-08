@@ -37,12 +37,20 @@
   var CSP = "default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; " +
             "img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; " +
             "frame-src 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'";
-  var BASE_CSS = 'html,body{margin:0;padding:0;background:transparent;color:var(--text,#14201A);' +
+  // color-scheme follows the page's: Chromium paints a frame whose scheme
+  // differs from its page's on an opaque canvas (white under dark text).
+  var BASE_CSS = 'html{color-scheme:var(--color-scheme,light)}' +
+    'html,body{margin:0;padding:0;background:transparent;color:var(--text,#14201A);' +
     'font-family:var(--font-sans,system-ui),system-ui,"Segoe UI",sans-serif;font-size:14px}' +
     '#endo-root{box-sizing:border-box;padding:.65rem .75rem;min-height:100%}*,*::before,*::after{box-sizing:inherit}';
   var THEME_TOKENS = ['--accent', '--surface', '--rule', '--muted', '--text', '--content-bg', '--font-sans', '--font-mono',
     '--good', '--warn', '--bad', '--navbar-bg', '--sidebar-text', '--l-operator', '--l-session', '--l-config',
-    '--l-execution', '--l-runner', '--l-signals', '--l-bits'];
+    '--l-execution', '--l-runner', '--l-signals', '--l-bits',
+    // light/dark (theme.css): a frame styled with these follows the theme
+    '--color-scheme', '--surface-2', '--surface-3', '--rule-strong', '--accent-soft', '--accent-bright',
+    '--good-soft', '--warn-soft', '--bad-soft',
+    // the dark left pane, for navigators drawn in it
+    '--sidebar-bg', '--sidebar-hover', '--sidebar-muted', '--sidebar-active'];
 
   // pingMs x missLimit: how long a frame may stop answering. startMs: how
   // long it may take to start (a new process each, so it varies with load).
@@ -335,7 +343,8 @@
                args: spec.args || [], theme: themeTokens(), selection: spec.selection || null,
                component: spec.ctx && spec.ctx.component,
                service: (spec.ctx && spec.ctx.consulName) || '',
-               uses: (spec.ctx && spec.ctx.uses) || [] });
+               uses: (spec.ctx && spec.ctx.uses) || [],
+               settings: (spec.ctx && spec.ctx.settings) || {} });
         return;
       }
       if (msg.type === 'ready') {
@@ -393,6 +402,10 @@
     create: create,
     /** Fetch a module graph without running it (plugins check their kinds on load). */
     loadModules: loadModuleGraph,
+    /** Drop the cached sources under `base` (a plugin folder that was replaced). */
+    forget: function (base) {
+      Array.from(textCache.keys()).forEach(function (url) { if (url.indexOf(base) === 0) textCache.delete(url); });
+    },
     config: config,
     stats: function () { return { live: live.size, created: stats.created, killed: stats.killed, failed: stats.failed }; },
     themeTokens: themeTokens

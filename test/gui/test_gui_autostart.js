@@ -7,7 +7,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { probe } = require('./harness');
+const { probe, sleep } = require('./harness');
 
 // Installed in the page: every bridge-side call AutoStart makes, recorded
 // in window.__calls and answered from window.__up.
@@ -134,10 +134,86 @@ probe('GUI probe: startup', async (t) => {
   await g.js(`Object.assign(MicroserviceManager.getSettings(), { autoStartBridge: true, autoStartConsul: false,
     autoStartNomad: true, autoStartJobs: ${JSON.stringify([folder, single])} }); true`);
   await g.click('#btnSettings');
-  t.check('settings: Startup section shown', await g.waitForSelector('#settingAutoJobs', 3000));
+  await g.waitForSelector('#settingsTab-startup', 3000);
+  await g.click('#settingsTab-startup');
+  t.check('settings: Startup section shown', await g.waitForSelector('#startupJobList', 3000));
   t.check('settings: the boxes match the settings',
     (await g.js("[document.getElementById('settingAutoBridge').checked, document.getElementById('settingAutoConsul').checked, document.getElementById('settingAutoNomad').checked].join()")) === 'true,false,true');
   t.check('settings: one job entry per line',
     (await g.js("document.getElementById('settingAutoJobs').value")) === folder + '\n' + single);
   t.check('settings: Add file and Add folder offered', await g.visible('#btnAddJobFile') && await g.visible('#btnAddJobFolder'));
+
+  // ---- the job list: one row per entry, in run order; a folder shows the files it runs
+  const jobs = () => g.js("document.getElementById('settingAutoJobs').value.split(/\\r?\\n/).filter(Boolean)");
+  const rowText = (i) => g.js(`(document.querySelector('#startupJobList .startup-job[data-index="${i}"]') || {}).textContent || ''`);
+  const rowBtn = (i, cls) => `#startupJobList .startup-job[data-index="${i}"] .${cls}`;
+  t.check('jobs: one row per entry', (await g.js("document.querySelectorAll('#startupJobList .startup-job').length")) === 2);
+  t.check('jobs: a folder shows the files it runs, by name', await g.waitFor(async () =>
+    /Runs 2 files in this order: a_power\.nomad\s*→\s*b_relay\.hcl/.test(await rowText(0)), 3000), await rowText(0));
+  t.check('jobs: the first row cannot move up, the last not down',
+    (await g.js(`document.querySelector(${JSON.stringify(rowBtn(0, 'startup-job-up'))}).disabled`)) &&
+    (await g.js(`document.querySelector(${JSON.stringify(rowBtn(1, 'startup-job-down'))}).disabled`)));
+  await g.click(rowBtn(0, 'startup-job-down'));
+  t.check('jobs: Move down swaps the folder and the file', JSON.stringify(await jobs()) === JSON.stringify([single, folder]), await jobs());
+  await g.waitFor(() => g.visible(rowBtn(1, 'startup-job-split')), 3000);
+  await g.click(rowBtn(1, 'startup-job-split'));
+  const a = path.join(folder, 'a_power.nomad'), b = path.join(folder, 'b_relay.hcl');
+  t.check("jobs: Split into files puts the folder's files in its place, in run order",
+    JSON.stringify(await jobs()) === JSON.stringify([single, a, b]), await jobs());
+  await g.click(rowBtn(2, 'startup-job-up'));
+  t.check('jobs: a file from the folder can now be ordered on its own', JSON.stringify(await jobs()) === JSON.stringify([single, b, a]), await jobs());
+  // Alt+Up on a row's button moves the row (keyboard).
+  await g.js(`document.querySelector(${JSON.stringify(rowBtn(1, 'startup-job-remove'))}).focus(), true`);
+  await g.js(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', altKey: true, bubbles: true })), true`);
+  t.check('jobs: Alt+Up moves a row', JSON.stringify(await jobs()) === JSON.stringify([b, single, a]), await jobs());
+  // Drag the first row below the last.
+  await g.js(`(function () {
+    var ol = document.getElementById('startupJobList');
+    var rows = ol.querySelectorAll('.startup-job'), from = rows[0], to = rows[2];
+    var dt = new DataTransfer(), r = to.getBoundingClientRect();
+    from.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt }));
+    to.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt, clientY: r.bottom - 2 }));
+    to.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt, clientY: r.bottom - 2 }));
+    from.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt }));
+    return true; })()`);
+  t.check('jobs: dragging a row below the last moves it to the end', JSON.stringify(await jobs()) === JSON.stringify([single, a, b]), await jobs());
+  await g.click(rowBtn(0, 'startup-job-remove'));
+  t.check('jobs: Remove takes a row out', JSON.stringify(await jobs()) === JSON.stringify([a, b]), await jobs());
+  await g.type('#startupJobPath', missing);
+  await g.click('#btnAddJobPath');
+  t.check('jobs: a typed path is added at the end', JSON.stringify(await jobs()) === JSON.stringify([a, b, missing]), await jobs());
+  t.check('jobs: a path that does not exist is marked', await g.waitFor(async () => /Not found/.test(await rowText(2)), 3000), await rowText(2));
+  await g.click(rowBtn(2, 'startup-job-remove'));
+  await g.click(rowBtn(0, 'startup-job-down'));
+  t.check('jobs: b before a now', JSON.stringify(await jobs()) === JSON.stringify([b, a]), await jobs());
+
+  // For the picture: the toasts of the earlier runs out of the way.
+  await g.js("document.querySelectorAll('.toast').forEach(function (t) { t.remove(); }), true");
+  await g.type('#startupJobPath', folder);
+  await g.waitFor(async () => (await g.js("document.getElementById('startupJobPath').value")) === folder, 3000);
+  await g.js("document.getElementById('btnAddJobPath').click(), true");
+  t.check('jobs: a folder typed in is added and shows its files', await g.waitFor(async () => /Runs 2 files/.test(await rowText(2)), 3000),
+          [await jobs(), await rowText(2)]);
+  await sleep(300);
+  console.log('shot', await g.screenshot('startup-jobs').catch((e) => 'skipped: ' + e.message));
+  await g.click(rowBtn(2, 'startup-job-remove'));
+
+  // ---- Run startup now: the steps as set in the dialog, unsaved, jobs in the new order
+  await g.js(reset({ bridge: true, consul: true, nomad: true }));
+  await g.click('#btnRunStartup');
+  t.check('run now: done, with the result next to the button', await g.waitFor(async () =>
+    /Ready: bridge, Nomad, 2 job\(s\)/.test(await g.js("document.getElementById('startupRunStatus').textContent")), 8000),
+    await g.js("document.getElementById('startupRunStatus').textContent"));
+  calls = await g.js('window.__calls');
+  const ib = calls.indexOf('job hcl job "b_relay" {}'), ia = calls.indexOf('job hcl job "a_power" {}');
+  t.check("run now: the jobs ran in the list's order (b_relay, then a_power)", ib >= 0 && ia > ib, calls);
+  t.check('run now: nothing was saved', JSON.stringify(await g.js('MicroserviceManager.getSettings().autoStartJobs')) === JSON.stringify([folder, single]));
+  await g.js(`['settingAutoBridge', 'settingAutoConsul', 'settingAutoNomad'].forEach(function (id) { document.getElementById(id).checked = false; }); true`);
+  // The "Ready" toast sits over the right edge of the rows for a few seconds: click in the page.
+  const press = (sel) => g.js(`document.querySelector(${JSON.stringify(sel)}).click(), true`);
+  await press(rowBtn(0, 'startup-job-remove'));
+  await press(rowBtn(0, 'startup-job-remove'));
+  t.check('jobs: every row removed', (await jobs()).length === 0 && /No jobs/.test(await g.js("document.getElementById('startupJobList').textContent")));
+  await press('#btnRunStartup');
+  t.check('run now: with nothing to run it says so', await g.waitFor(async () => /Nothing to run/.test(await g.js("document.getElementById('startupRunStatus').textContent")), 3000), [await g.js("document.getElementById('startupRunStatus').textContent"), await jobs()]);
 });

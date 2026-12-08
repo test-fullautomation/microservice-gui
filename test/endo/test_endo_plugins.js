@@ -30,8 +30,10 @@ const rules = (issues, sev) => issues.filter((i) => !sev || i.severity === sev).
 (async () => {
   // ---------- the bundled plugins ----------
   const index = readJson(path.join(PLUGINS, 'index.json'));
-  check('index lists the six reference plugins',
-        JSON.stringify(index.plugins.slice().sort()) === JSON.stringify(['charts', 'flow-view', 'graph-studio', 'robot-gen', 'robot-grid', 'test-project']), index.plugins);
+  check('index lists the seven reference plugins',
+        JSON.stringify(index.plugins.slice().sort()) === JSON.stringify(['charts', 'flow-view', 'graph-studio', 'robot-gen', 'robot-grid', 'sessions', 'test-project']), index.plugins);
+  check('the demo plugin sessions starts off (index.json "off"); every "off" id is bundled',
+        JSON.stringify(index.off) === JSON.stringify(['sessions']) && index.off.every((id) => index.plugins.includes(id)), index.off);
   const manifests = {};
   index.plugins.forEach((id) => {
     const m = manifests[id] = readJson(path.join(PLUGINS, id, 'plugin.json'));
@@ -538,6 +540,79 @@ const rules = (issues, sev) => issues.filter((i) => !sev || i.severity === sev).
     check('http: the frame SDK offers ctx.http and puts status and body back on the Error',
           /http: function \(method, path, opts\)/.test(sdkSrc) && /e\.status = msg\.error\.status/.test(sdkSrc) && /e\.body = msg\.error\.body/.test(sdkSrc));
     check('http: frames still have no network of their own', /connect-src 'none'/.test(hostSrc) && !/connect-src 'self'/.test(hostSrc));
+  }
+
+  // ---------- plugin settings (Configuration -> Plugins) and binds.service ----------
+  {
+    const TPL = path.join(GUI, 'examples', 'plugins', 'service-caller');
+    const tpl = readJson(path.join(TPL, 'plugin.json'));
+    check('template service-caller lints clean', lintP(tpl).length === 0, lintP(tpl).map(C.formatIssue));
+    Object.values(tpl.contributes).forEach((list) => list.filter((e) => e.entry).forEach((e) => {
+      check('template service-caller: entry ' + e.entry + ' exists', fs.existsSync(path.join(TPL, e.entry)));
+    }));
+    check('template service-caller has a README', fs.existsSync(path.join(TPL, 'README.md')));
+    const err = (m, at) => lintP(m).some((i) => i.severity === 'error' && i.path === at);
+    const a = clone(tpl); a.contributes.settings.push({ key: 'target', title: 'Again', type: 'string' });
+    check('P: a setting key is used once', err(a, 'contributes.settings[3].key'), lintP(a));
+    const b = clone(tpl); b.contributes.settings.push({ key: 'mode', title: 'Mode', type: 'choice' });
+    check('P: a choice setting lists its choices', err(b, 'contributes.settings[3].choices'), lintP(b));
+    const c = clone(tpl); c.contributes.settings[1]['default'] = '10';
+    check('P: a default matches the setting type', err(c, 'contributes.settings[1].default'), lintP(c));
+    const d = clone(tpl); d.contributes.settings.push({ key: 'mode', title: 'Mode', type: 'choice', choices: ['a', 'b'], default: 'c' });
+    check('P: a choice default is one of its choices', err(d, 'contributes.settings[3].default'), lintP(d));
+    const e = clone(tpl); e.contributes.settings[0]['default'] = '10.0.0.5:50051';
+    check('P: a service default is a Consul name, not an address', err(e, 'contributes.settings[0].default'), lintP(e));
+    const f = clone(tpl); f.binds.service = 'nothing';
+    check('P: binds.service names a setting', err(f, 'binds.service'), lintP(f));
+    const g = clone(tpl); g.binds.service = 'pretty';
+    check('P: binds.service names a "service" setting', err(g, 'binds.service'), lintP(g));
+    const h = C.lintPlugin(clone(tpl), { schema: pluginSchema, source: 'service' });
+    check('P: a plugin a service delivers may not choose its service', h.some((i) => i.severity === 'error' && i.path === 'binds.service'), h);
+    const i2 = clone(tpl); i2.requires.shell = '^2.3';
+    check('R9: settings on a ^2.3 manifest warn (an older GUI would load it without them)',
+          lintP(i2).some((i) => i.rule === 'R9' && i.severity === 'warn'), lintP(i2));
+    const j = clone(tpl); j.requires.capabilities = [];
+    check('P: binds.service without grpc.call or http.call warns', lintP(j).some((i) => i.path === 'binds.service' && i.severity === 'warn'), lintP(j));
+    const k = clone(tpl); delete k.binds.service;
+    check('P: binds without binds.service still warns on a bundled plugin', lintP(k).some((i) => i.path === 'binds' && i.severity === 'warn'), lintP(k));
+    const s = clone(tpl); s.contributes.settings[0].type = 'colour';
+    check('S: a setting type is one of string, number, boolean, choice, service', rules(lintP(s), 'error').includes('S'), lintP(s));
+
+    // The ctx a plugin gets: settings as plain values; no service chosen -> NotBound with the way out.
+    const vm = require('vm');
+    const window = { MicroserviceManager: { endo: { util: { esc: String } } } };
+    vm.runInNewContext(fs.readFileSync(path.join(GUI, 'web', 'js', 'endo', 'host.js'), 'utf-8'),
+                       { window, document: { addEventListener() {} }, console, URL, fetch: () => Promise.reject(new Error('offline')) });
+    const MM = window.MicroserviceManager;
+    const sent = [];
+    MM.grpcClient = { callMethod: (o) => { sent.push(o); return Promise.resolve({ ok: true, result: { ok: 1 } }); },
+                      httpCall: (o) => { sent.push(o); return Promise.resolve({ ok: true, status: 200, body: {} }); } };
+    const settings = { target: 'greeter', timeoutSeconds: 5, pretty: true };
+    const bound = MM.endo.makeCtx({ component: 'plugin.service-caller', requires: { capabilities: ['grpc.call', 'http.call'] },
+                                    binds: { consul: 'greeter', grpc: ['hello.v1.Greeter'] } },
+                                  { consulName: 'greeter', settings, unboundText: 'pick one' });
+    check('ctx.settings: the plugin sees its settings', JSON.stringify(bound.settings) === JSON.stringify(settings));
+    bound.settings.target = 'changed';
+    check('ctx.settings: a copy (the plugin cannot change the stored ones)', settings.target === 'greeter');
+    await bound.call('SayHello', { name: 'x' });
+    check('binds.service: the call goes to the chosen service', sent.length === 1 && sent[0].consulName === 'greeter' &&
+          sent[0].grpcService === 'hello.v1.Greeter', sent[0]);
+    const unbound = MM.endo.makeCtx({ component: 'plugin.service-caller', requires: { capabilities: ['grpc.call', 'http.call'] },
+                                      binds: { consul: '', grpc: ['hello.v1.Greeter'] } },
+                                    { consulName: '', settings: {}, unboundText: 'no service chosen: pick one under Configuration -> Plugins' });
+    let e2 = null;
+    await unbound.call('SayHello', {}).catch((x) => { e2 = x; });
+    check('binds.service: no service chosen -> NotBound naming Configuration', e2 && e2.code === 'NotBound' && /Configuration/.test(e2.message) &&
+          sent.length === 1, e2 && e2.message);
+    e2 = null;
+    await unbound.http('GET', '/x').catch((x) => { e2 = x; });
+    check('binds.service: REST too', e2 && e2.code === 'NotBound' && /Configuration/.test(e2.message) && sent.length === 1, e2 && e2.message);
+    const plain = MM.endo.makeCtx({ component: 'x.y', requires: { capabilities: [] } }, {});
+    check('ctx.settings: {} for a component', plain.settings && Object.keys(plain.settings).length === 0);
+    const hostSrc = fs.readFileSync(path.join(GUI, 'web', 'js', 'endo', 'frame-host.js'), 'utf-8');
+    const sdkSrc = fs.readFileSync(path.join(GUI, 'web', 'js', 'endo', 'frame-sdk.js'), 'utf-8');
+    check('frames: the host sends the settings, the SDK offers them as ctx.settings',
+          /settings: \(spec\.ctx && spec\.ctx\.settings\)/.test(hostSrc) && /ctx\.settings = msg\.settings/.test(sdkSrc));
   }
 
   console.log('\n' + passes + ' passed, ' + failures + ' failed');

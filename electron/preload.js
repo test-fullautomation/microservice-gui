@@ -147,6 +147,14 @@ console.log('[preload] Python data:', _pythonDataPath);
 console.log('[preload] Web services:', _webServicesPath);
 console.log('[preload] Settings:', _settingsPath);
 
+// The window has no native title bar (electron/main.js): mark the page so
+// the navbar becomes the drag area and leaves room for the window buttons.
+// The browser-hosted GUI never gets the class and keeps its plain navbar.
+window.addEventListener('DOMContentLoaded', function () {
+  document.documentElement.classList.add('frameless',
+    process.platform === 'darwin' ? 'frameless-mac' : 'frameless-overlay');
+});
+
 // ---- Helper functions ----
 
 /**
@@ -702,6 +710,36 @@ contextBridge.exposeInMainWorld('electronAPI', {
    */
   autoStartDisabled: () => process.env.DASGUI_NO_AUTOSTART === '1',
 
+  /**
+   * True when the GUI was started with --dev (or DASGUI_DEV=1): it also
+   * shows the features that are not released yet (web/js/Release.js).
+   */
+  isDevRun: () => process.env.DASGUI_DEV === '1',
+
+  /**
+   * What each Startup job entry is, without reading the files: a file, a
+   * folder with the job files it runs (by name, the order they run in), or
+   * missing.
+   * @param {string[]} entries
+   * @returns {Promise<Array<{entry: string, kind: 'file'|'folder'|'missing', files?: string[], error?: string}>>}
+   */
+  listJobEntries: (entries) => {
+    const isJob = (name) => /\.(hcl|nomad)$/i.test(name);
+    return Promise.resolve((entries || []).map((entry) => {
+      let stat;
+      try { stat = fs.statSync(entry); } catch (e) { return { entry, kind: 'missing', error: 'not found' }; }
+      if (!stat.isDirectory()) return { entry, kind: 'file' };
+      try {
+        const files = fs.readdirSync(entry).filter(isJob).sort()
+          .map((name) => path.join(entry, name))
+          .filter((fp) => { try { return fs.statSync(fp).isFile(); } catch (e) { return false; } });
+        return { entry, kind: 'folder', files };
+      } catch (e) {
+        return { entry, kind: 'folder', files: [], error: e.message };
+      }
+    }));
+  },
+
   readJobFiles: (entries) => {
     const isJob = (name) => /\.(hcl|nomad)$/i.test(name);
     const out = [];
@@ -937,6 +975,20 @@ contextBridge.exposeInMainWorld('electronAPI', {
    * @returns {Promise<{ok: boolean, plugins: Array}>}
    */
   setWindowPluginAllowed: (id, allowed) => ipcRenderer.invoke('plugin-allow', { id: id, allowed: !!allowed }),
+
+  /**
+   * Install a plugin from a folder into <userData>/plugins/<id>/.
+   * pickPluginFolder() opens the folder dialog (null when cancelled);
+   * checkPluginFolder() validates and changes nothing; installPluginFolder()
+   * validates again and copies (replace: overwrite an installed one).
+   * @returns {Promise<{ok, id, manifest, errors: string[], warnings: string[],
+   *                    existing, bundled, installed?, replaced?, conflict?}>}
+   */
+  pickPluginFolder: () => ipcRenderer.invoke('plugin-install-pick'),
+  checkPluginFolder: (folder) => ipcRenderer.invoke('plugin-install-check', { folder: folder }),
+  installPluginFolder: (folder, opts) => ipcRenderer.invoke('plugin-install', { folder: folder, replace: !!(opts && opts.replace) }),
+  /** Remove an installed plugin's folder. @returns {Promise<{ok, id, errors: string[], bundled}>} */
+  uninstallPlugin: (id) => ipcRenderer.invoke('plugin-uninstall', { id: id }),
 
   /**
    * Plugins installed on this PC: <userData>/plugins/<id>/plugin.json.
