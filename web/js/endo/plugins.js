@@ -700,11 +700,32 @@
     });
   }
 
-  /** The Plugins section of Configuration: one block per plugin with settings; applies at once. */
+  /** Plugins without settings, for the list under them: every plugin the GUI knows, by title. */
+  function withoutSettings() {
+    var has = withSettings();
+    return plugins.filter(function (p) { return has.indexOf(p) < 0; }).slice().sort(function (a, b) {
+      var ta = ((a.manifest && a.manifest.title) || a.id).toLowerCase(), tb = ((b.manifest && b.manifest.title) || b.id).toLowerCase();
+      return ta < tb ? -1 : ta > tb ? 1 : 0;
+    });
+  }
+
+  function withoutSettingsHtml() {
+    var rest = withoutSettings();
+    if (!rest.length) return '';
+    return '<div class="plugin-settings-none mt-3"><div class="fw-semibold small mb-1">No settings</div>' +
+      '<ul class="list-unstyled small mb-0">' + rest.map(function (p) {
+        var source = p.source === 'service' ? 'from ' + p.service : p.source;
+        return '<li data-plugin="' + esc(p.id) + '"><span>' + esc((p.manifest && p.manifest.title) || p.id) + '</span>' +
+          ' <span class="text-body-secondary">&middot; ' + esc(STATE_TEXT[p.state] || p.state) + ' &middot; ' + esc(source) + '</span></li>';
+      }).join('') + '</ul>' +
+      '<div class="form-text">Turn plugins on or off under Administrator &rarr; Plugins.</div></div>';
+  }
+
+  /** The Plugins pane of Configuration: the settings of each plugin that has any (they apply at once), then the others. */
   function renderSettings(box) {
     if (!box) return;
     var list = withSettings();
-    if (!list.length) { box.innerHTML = '<div class="form-text">No plugin has settings.</div>'; return; }
+    if (!list.length) { box.innerHTML = '<div class="form-text">No plugin has settings.</div>' + withoutSettingsHtml(); return; }
     var names = {};
     (hooks.consulServices() || []).forEach(function (s) { if (s && s.name) names[s.name] = true; });
     var dl = '<datalist id="pluginSettingServices">' + Object.keys(names).sort().map(function (n) {
@@ -714,7 +735,7 @@
       var vals = settingsOf(p);
       var bound = (p.manifest.binds || {}).service;
       var note = p.state === 'active' ? '' : ' <span class="text-body-secondary small">(' + esc(STATE_TEXT[p.state] || p.state) + ')</span>';
-      return '<div class="plugin-settings mb-3" data-plugin="' + esc(p.id) + '">' +
+      return '<div class="plugin-settings card card-body p-2 mb-2" data-plugin="' + esc(p.id) + '">' +
         '<div class="fw-semibold mb-1">' + esc(p.manifest.title) + note + '</div>' +
         settingDefs(p).map(function (s) {
           var id = 'pluginSetting-' + p.id + '-' + s.key;
@@ -737,7 +758,7 @@
           return '<div class="mb-2"><label class="form-label small mb-1" for="' + esc(id) + '">' + esc(s.title) + '</label>' +
             input + helpHtml + '</div>';
         }).join('') + '</div>';
-    }).join('') + '<div class="form-text">Applies at once: the plugin is loaded again. Kept per user on this PC.</div>';
+    }).join('') + withoutSettingsHtml();
     box.querySelectorAll('[data-plugin-setting]').forEach(function (inp) {
       inp.addEventListener('change', function () {
         var id = inp.closest('.plugin-settings').getAttribute('data-plugin');
@@ -1024,7 +1045,7 @@
           usesOf(p).map(function (u) { return '<code>' + esc(u) + '</code>'; }).join(', ') + '</div>' : '') +
         (p.error ? '<div class="endo-error mt-1">' + esc(p.error) + '</div>' : '') +
         (errs.length ? '<div class="endo-refused mt-1">' + MM.endo.issuesListHtml(errs) + '</div>' : '') +
-        (p.source === 'installed' && canUninstall() ? '<div class="plugin-remove mt-1">' +
+        ((p.source === 'installed' && canUninstall()) || (isService && allowed) ? '<div class="plugin-remove mt-1">' +
           '<button type="button" class="btn btn-sm btn-outline-danger" id="pluginRemove-' + esc(p.id) + '">Remove</button></div>' : '') +
         '</div></div>';
     }).join('') || '<p class="endo-muted">No plugins found.</p>';
@@ -1034,14 +1055,18 @@
         var id = b.closest('.plugin-row').getAttribute('data-plugin');
         var p = byId(id);
         var bundled = p && p.replacesBundled;
+        var fromService = p && p.source === 'service';
+        var what = fromService
+          ? '; it stops running here, and opening ' + esc(p.service) + ' offers it again'
+          : (bundled ? '; the version that ships with the GUI comes back' : '');
         row.innerHTML = '<span class="small me-2">Remove ' + esc((p && p.manifest && p.manifest.title) || id) +
-          ' from this PC' + (bundled ? '; the version that ships with the GUI comes back' : '') + '?</span>' +
+          ' from this PC' + what + '?</span>' +
           '<button type="button" class="btn btn-sm btn-danger me-1" id="pluginRemoveYes-' + esc(id) + '">Remove</button>' +
           '<button type="button" class="btn btn-sm btn-outline-secondary" id="pluginRemoveNo-' + esc(id) + '">Cancel</button>';
         row.querySelector('.btn-outline-secondary').addEventListener('click', renderManager);
         row.querySelector('.btn-danger').addEventListener('click', function () {
           row.querySelectorAll('button').forEach(function (x) { x.disabled = true; });
-          uninstall(id).then(renderManager, renderManager);
+          (fromService ? removeServicePlugin(id) : uninstall(id)).then(renderManager, renderManager);
         });
       });
     });
@@ -1186,6 +1211,25 @@
         if (MM.showToast) MM.showToast(title, text, 'success');
         return r;
       });
+    });
+  }
+
+  /**
+   * Remove a plugin a service delivers from this PC: the allowance is
+   * withdrawn (it is unloaded and no longer downloaded or run) and a Not now
+   * is forgotten, so opening the service offers it again. Its files stay:
+   * they are the service's GUI folder, which its panel uses too.
+   */
+  function removeServicePlugin(id) {
+    var p = byId(id);
+    if (!p || p.source !== 'service') return Promise.resolve(false);
+    var d = declinedSet();
+    d.delete(serviceKey(p));
+    saveDeclined(d);
+    var title = (p.manifest && p.manifest.title) || id;
+    return setServiceAllowed(p, false).then(function () {
+      if (MM.showToast) MM.showToast(title, 'Removed from this PC. Opening ' + p.service + ' offers it again.', 'success');
+      return true;
     });
   }
 
@@ -1391,6 +1435,7 @@
     checkFolder: checkFolder,
     installFolder: installFolder,
     uninstall: uninstall,
+    removeServicePlugin: removeServicePlugin,
     serviceOffer: serviceOffer,
     askToAllow: askToAllow,
     onChange: function (fn) {

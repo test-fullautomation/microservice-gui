@@ -100,6 +100,35 @@ probe('GUI probe: ask to install a service\'s plugin', async (t) => {
   t.check('no longer remembered as declined', !/config-demo/.test(await g.js("localStorage.getItem('mm_service_plugins_declined') || ''")));
   await g.js("MicroserviceManager.switchMode('services'), true");
 
+  // ---- Remove in Administrator -> Plugins: withdrawn, and opening the service asks again
+  await g.click('#btnAdminTools');
+  for (let i = 0; i < 5 && !(await g.visible('#pluginRemove-sessions-demo')); i++) {
+    await g.waitForSelector('#btnAdminPlugins', 3000);
+    await g.click('#btnAdminPlugins');
+    await g.waitForSelector('#pluginRemove-sessions-demo', 1500);
+  }
+  t.check('an allowed service plugin has Remove', await g.visible('#pluginRemove-sessions-demo'));
+  t.check('a service plugin not allowed has none', !(await g.js("!!document.getElementById('pluginRemove-refused-demo')")));
+  await g.waitFor(() => g.js("(function(){ var m = bootstrap.Modal.getInstance(document.getElementById('pluginsModal')); return !!m && !m._isTransitioning; })()"), 5000);
+  await g.click('#pluginRemove-sessions-demo');
+  t.check('Remove asks first, saying the service offers it again',
+          await g.waitFor(async () => /opening session-manager-demo offers it again/.test(await g.js("(document.querySelector('[data-plugin=\"sessions-demo\"]') || {}).textContent || ''")), 3000));
+  await g.click('#pluginRemoveYes-sessions-demo');
+  t.check('removed: the plugin is blocked again', await g.waitFor(async () => ((await info('sessions-demo')) || {}).state === 'blocked', 8000), await info('sessions-demo'));
+  t.check('the allowance is gone', !/sessions-demo@/.test(await g.js("localStorage.getItem('mm_service_plugins_allowed') || ''")));
+  t.check('its view left the nav rail', !(await g.js(`!!document.querySelector(${JSON.stringify(NAV)})`)));
+  await g.waitFor(() => g.js("(function(){ var m = bootstrap.Modal.getInstance(document.getElementById('pluginsModal')); return !!m && !m._isTransitioning; })()"), 5000);
+  await g.click('#pluginsModal .btn-close');
+  await sleep(500);
+  await g.js("MicroserviceManager.switchMode('services'), true");   // back from the Administrator tab
+  await g.click(ROW('configuration-hub-demo'));
+  await sleep(300);
+  await g.click(ROW('session-manager-demo'));
+  t.check('opening the service asks again', await g.waitFor(modalShown, 8000));
+  await modalSettled();
+  await g.click('#servicePluginNo');
+  await g.waitFor(modalGone, 3000);
+
   // ---- a plugin that does not pass its checks is not offered
   await g.click(ROW('overreaching-demo'));
   await sleep(1500);

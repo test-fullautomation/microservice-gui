@@ -716,6 +716,30 @@ contextBridge.exposeInMainWorld('electronAPI', {
    */
   isDevRun: () => process.env.DASGUI_DEV === '1',
 
+  /**
+   * What each Startup job entry is, without reading the files: a file, a
+   * folder with the job files it runs (by name, the order they run in), or
+   * missing.
+   * @param {string[]} entries
+   * @returns {Promise<Array<{entry: string, kind: 'file'|'folder'|'missing', files?: string[], error?: string}>>}
+   */
+  listJobEntries: (entries) => {
+    const isJob = (name) => /\.(hcl|nomad)$/i.test(name);
+    return Promise.resolve((entries || []).map((entry) => {
+      let stat;
+      try { stat = fs.statSync(entry); } catch (e) { return { entry, kind: 'missing', error: 'not found' }; }
+      if (!stat.isDirectory()) return { entry, kind: 'file' };
+      try {
+        const files = fs.readdirSync(entry).filter(isJob).sort()
+          .map((name) => path.join(entry, name))
+          .filter((fp) => { try { return fs.statSync(fp).isFile(); } catch (e) { return false; } });
+        return { entry, kind: 'folder', files };
+      } catch (e) {
+        return { entry, kind: 'folder', files: [], error: e.message };
+      }
+    }));
+  },
+
   readJobFiles: (entries) => {
     const isJob = (name) => /\.(hcl|nomad)$/i.test(name);
     const out = [];

@@ -52,7 +52,21 @@ probe('GUI probe: plugin settings', async (t) => {
 
   // ---- Configuration -> Plugins
   await g.click('#btnSettings');
+  const panes = () => g.js("Array.prototype.map.call(document.querySelectorAll('#settingsForm .settings-nav .nav-link'), function (b) { return b.getAttribute('data-pane'); }).join()");
+  t.check('Configuration lists its sections on the left (General first, Plugins last)',
+          await g.waitFor(async () => (await panes()) === 'general,network,bridge,startup,plugins', 5000), await panes());
+  // Bootstrap moves the focus into the dialog once it has slid in.
+  await g.waitFor(() => g.js("(function(){ var m = bootstrap.Modal.getInstance(document.getElementById('settingsModal')); return !!m && !m._isTransitioning; })()"), 5000);
+  t.check('it opens on General, one pane at a time',
+          (await g.visible('#settingPythonPath')) && !(await g.visible('#settingBridgePort')) && !(await g.visible(TARGET)));
+  await g.js("document.getElementById('settingsTab-general').focus(), true");
+  await g.key('Down');
+  t.check('Down moves to the next section (keyboard)', await g.waitFor(() => g.visible('#settingConsulPath'), 3000) &&
+          (await g.js('document.activeElement && document.activeElement.id')) === 'settingsTab-network');
+  await g.click('#settingsTab-plugins');
   t.check('Configuration has a Plugins section with the plugin\'s settings', await g.waitFor(() => g.visible(TARGET), 5000));
+  t.check('plugins without settings are listed too (e.g. Charts)',
+          /No settings[\s\S]*Charts/.test(await g.js("(document.querySelector('.plugin-settings-none') || {}).textContent || ''")));
   t.check('the service field offers the Consul services the GUI sees (datalist)',
           await g.js(`document.querySelector(${JSON.stringify(TARGET)}).getAttribute('list') === 'pluginSettingServices' && !!document.getElementById('pluginSettingServices')`));
   t.check('the defaults are shown', (await g.js(`document.querySelector(${JSON.stringify(TIMEOUT)}).value`)) === '10' &&

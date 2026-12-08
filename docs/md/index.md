@@ -226,7 +226,7 @@ hand. *Config → Startup*, saved in `settings.json`:
 | Start the bridge | `autoStartBridge` | the bridge, as the toolbar ▶ does |
 | Start a local Consul agent | `autoStartConsul` | `consul agent -dev` on `127.0.0.1:8500`, and lists it in the Services view |
 | Start a local Nomad agent | `autoStartNomad` | `nomad agent -dev` on `127.0.0.1:4646` |
-| Nomad jobs to run | `autoStartJobs` | each job file, in order; a folder runs every `.hcl` and `.nomad` file in it |
+| Nomad jobs to run | `autoStartJobs` | each job file, in order; a folder runs every `.hcl` and `.nomad` file in it, by name |
 
 ```json
 {
@@ -239,6 +239,14 @@ hand. *Config → Startup*, saved in `settings.json`:
 
 - The steps run in the order of the table. Consul, Nomad and the jobs go
   through the bridge, so any of them starts it too.
+- **The job list** runs top to bottom. Drag a row, use its arrows, or
+  Alt+Up / Alt+Down, to change the order; × removes it. Add a path by
+  typing it (Add or Enter) or with *File…* / *Folder…*. A folder row shows
+  the files it runs, in order; **Split into files** puts them in its place
+  as separate rows, so they can be ordered one by one. A path that does
+  not exist is marked *Not found*.
+- **Run startup now** runs the steps as they are set in the dialog, saved
+  or not, and shows the result next to the button. It stops nothing.
 - Whatever already runs is used as it is: an agent left running by the
   last session is not started twice, and a job submitted again with the
   same spec changes nothing.
@@ -677,7 +685,8 @@ what it added at once, and tiles of its kinds show *enable the plugin*.
   `string`, `number`, `boolean`, `choice`, `service`). They appear under
   **Configuration → Plugins**, apply at once (the plugin is loaded again)
   and are kept per user on this PC; the plugin reads them as
-  `ctx.settings`. Needs shell `^2.5`.
+  `ctx.settings`. Needs shell `^2.5`. The pane lists every other plugin
+  under *No settings*, so a plugin missing there has none to set.
 - **A service the user picks.** A bundled or installed plugin with
   `"binds": { "service": "<key of a service setting>", "grpc": [...] }`
   calls the Consul service chosen in that setting; `ctx.service` names it.
@@ -714,6 +723,10 @@ their Consul registration and serve the `ServiceGui` contract themselves.
   above the service's panel to change your mind. Once allowed, the bar
   says what the service adds, with *Open*. In the User and Developer views
   there is no popup, only a note that an administrator can turn it on.
+- **Remove** on an allowed service plugin (Administrator → Plugins, asks
+  first) withdraws the allowance: it is unloaded and no longer downloaded
+  or run, and opening the service offers it again. Its files stay, since
+  they are the service's GUI folder, which its panel uses too.
 - A service's plugin runs **only in sandboxed frames**: `"isolation":
   "frame"`, every contribution an `entry` module, no `shell` views or
   actions, no main-process code, no tile `kinds` (a kind would run with
