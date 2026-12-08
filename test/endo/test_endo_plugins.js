@@ -32,6 +32,8 @@ const rules = (issues, sev) => issues.filter((i) => !sev || i.severity === sev).
   const index = readJson(path.join(PLUGINS, 'index.json'));
   check('index lists the seven reference plugins',
         JSON.stringify(index.plugins.slice().sort()) === JSON.stringify(['charts', 'flow-view', 'graph-studio', 'robot-gen', 'robot-grid', 'sessions', 'test-project']), index.plugins);
+  check('the demo plugin sessions starts off (index.json "off"); every "off" id is bundled',
+        JSON.stringify(index.off) === JSON.stringify(['sessions']) && index.off.every((id) => index.plugins.includes(id)), index.off);
   const manifests = {};
   index.plugins.forEach((id) => {
     const m = manifests[id] = readJson(path.join(PLUGINS, id, 'plugin.json'));

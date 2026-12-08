@@ -402,6 +402,10 @@
     create: create,
     /** Fetch a module graph without running it (plugins check their kinds on load). */
     loadModules: loadModuleGraph,
+    /** Drop the cached sources under `base` (a plugin folder that was replaced). */
+    forget: function (base) {
+      Array.from(textCache.keys()).forEach(function (url) { if (url.indexOf(base) === 0) textCache.delete(url); });
+    },
     config: config,
     stats: function () { return { live: live.size, created: stats.created, killed: stats.killed, failed: stats.failed }; },
     themeTokens: themeTokens

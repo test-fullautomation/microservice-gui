@@ -40,6 +40,10 @@
   MM.endo = MM.endo || {};
 
   var DISABLED_KEY = 'mm_plugins_disabled';
+  // Bundled plugins that start turned off (index.json "off") and that the user turned on.
+  var ENABLED_KEY = 'mm_plugins_enabled';
+  var defaultOff = new Set();
+  var SERVICE_DECLINED_KEY = 'mm_service_plugins_declined';   // "Not now" in the ask-on-click popup, per PC
   var SERVICE_ALLOWED_KEY = 'mm_service_plugins_allowed';   // "<id>@<service>@<consul>", per PC
   var SETTINGS_KEY = 'mm_plugin_settings';                    // { "<id>": { key: value } }, per user on this PC
   // What a service may offer, checked before anything is stored or put in a
@@ -73,6 +77,17 @@
   function saveDisabled(set) {
     try { localStorage.setItem(DISABLED_KEY, JSON.stringify(Array.from(set).sort())); } catch (e) { /* storage unavailable */ }
   }
+  function enabledSet() {
+    try { return new Set(JSON.parse(localStorage.getItem(ENABLED_KEY) || '[]')); } catch (e) { return new Set(); }
+  }
+  function saveEnabled(set) {
+    try { localStorage.setItem(ENABLED_KEY, JSON.stringify(Array.from(set).sort())); } catch (e) { /* storage unavailable */ }
+  }
+  /** Turned off on this PC, or a bundled plugin that starts off and was never turned on. */
+  function isOff(p) {
+    if (disabledSet().has(p.id)) return true;
+    return p.source === 'bundled' && defaultOff.has(p.id) && !enabledSet().has(p.id);
+  }
   function allowedSet() {
     try { return new Set(JSON.parse(localStorage.getItem(SERVICE_ALLOWED_KEY) || '[]')); } catch (e) { return new Set(); }
   }
@@ -104,6 +119,7 @@
   function discover() {
     var bundledBase = new URL('plugins/', document.baseURI).href;
     var bundled = fetchJson(bundledBase + 'index.json').then(function (idx) {
+      defaultOff = new Set(Array.isArray(idx.off) ? idx.off : []);
       return Promise.all((idx.plugins || []).map(function (id) {
         var base = bundledBase + id + '/';
         return fetchJson(base + 'plugin.json').then(function (m) {
@@ -125,7 +141,10 @@
     }).catch(function () { return []; });
     return Promise.all([bundled, installed]).then(function (r) {
       var out = {};
-      r[0].concat(r[1]).forEach(function (p) { out[p.id] = p; });   // installed wins
+      r[0].concat(r[1]).forEach(function (p) {   // installed wins
+        if (out[p.id] && p.source === 'installed') p.replacesBundled = true;
+        out[p.id] = p;
+      });
       return Object.keys(out).map(function (k) { return out[k]; });
     });
   }
@@ -146,7 +165,6 @@
 
   /** Lint and decide each plugin's state before anything is applied. */
   function assess(list, schema) {
-    var off = disabledSet();
     list.forEach(function (p) {
       p.issues = [];
       p.error = p.error || '';
@@ -161,7 +179,7 @@
         var block = windowBlock(p);
         if (block) { p.state = block.state; p.error = block.error; return; }
       }
-      p.state = off.has(p.id) ? 'disabled' : 'pending';
+      p.state = isOff(p) ? 'disabled' : 'pending';
     });
   }
 
@@ -900,8 +918,10 @@
       return Promise.resolve(false);
     }
     var off = disabledSet();
-    if (on) off.delete(id); else off.add(id);
+    var en = enabledSet();
+    if (on) { off.delete(id); en.add(id); } else { off.add(id); en.delete(id); }
     saveDisabled(off);
+    saveEnabled(en);
     if (!on) {
       removeAll(p);
       p.state = 'disabled';
@@ -919,7 +939,7 @@
 
   var STATE_TEXT = { active: 'active', disabled: 'off', refused: 'refused', error: 'failed to load',
                      unavailable: 'desktop app only', loading: 'loading', pending: 'pending', blocked: 'not allowed',
-                     offline: 'service offline' };
+                     offline: 'service offline', restart: 'restart to load' };
 
   function contributionsText(p) {
     var c = (p.manifest && p.manifest.contributes) || {};
@@ -947,8 +967,14 @@
         '<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>' +
         '<div class="modal-body"><p class="endo-note mb-2">Plugins add tile kinds, tabs, views and commands to this GUI. ' +
         'Turning one off takes effect at once, on this PC only. Installed plugins live in ' +
-        '<code>%APPDATA%\\DevAtServGUI\\plugins\\&lt;id&gt;\\</code>.</p><div id="pluginsList"></div></div></div></div>';
+        '<code>%APPDATA%\\DevAtServGUI\\plugins\\&lt;id&gt;\\</code>.</p>' +
+        (canInstall() ? '<div class="mb-2"><button type="button" class="btn btn-sm btn-outline-primary" id="pluginInstallBtn">' +
+          'Install from folder…</button></div>' +
+          '<div id="pluginInstallBox"></div>' : '') +
+        '<div id="pluginsList"></div></div></div></div>';
       document.body.appendChild(el);
+      var ib = el.querySelector('#pluginInstallBtn');
+      if (ib) ib.addEventListener('click', function () { pickToInstall(); });
     }
     managerModal = bootstrap.Modal.getOrCreateInstance(el);
     renderManager();
@@ -967,7 +993,7 @@
     box.innerHTML = plugins.map(function (p) {
       var m = p.manifest || {};
       var canToggle = p.state !== 'refused' && p.state !== 'unavailable' && p.state !== 'blocked' &&
-                      p.state !== 'offline' && !!p.manifest;
+                      p.state !== 'offline' && p.state !== 'restart' && !!p.manifest;
       var isService = p.source === 'service' && !p.conflict;
       var isWindow = !isService && m.isolation === 'window' && p.state !== 'refused' && p.state !== 'unavailable';
       var allowed = isService ? allowedSet().has(serviceKey(p)) : (isWindow && windowRecords[p.id] && windowRecords[p.id].allowed);
@@ -998,14 +1024,316 @@
           usesOf(p).map(function (u) { return '<code>' + esc(u) + '</code>'; }).join(', ') + '</div>' : '') +
         (p.error ? '<div class="endo-error mt-1">' + esc(p.error) + '</div>' : '') +
         (errs.length ? '<div class="endo-refused mt-1">' + MM.endo.issuesListHtml(errs) + '</div>' : '') +
+        (p.source === 'installed' && canUninstall() ? '<div class="plugin-remove mt-1">' +
+          '<button type="button" class="btn btn-sm btn-outline-danger" id="pluginRemove-' + esc(p.id) + '">Remove</button></div>' : '') +
         '</div></div>';
     }).join('') || '<p class="endo-muted">No plugins found.</p>';
+    box.querySelectorAll('.plugin-remove .btn').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var row = b.closest('.plugin-remove');
+        var id = b.closest('.plugin-row').getAttribute('data-plugin');
+        var p = byId(id);
+        var bundled = p && p.replacesBundled;
+        row.innerHTML = '<span class="small me-2">Remove ' + esc((p && p.manifest && p.manifest.title) || id) +
+          ' from this PC' + (bundled ? '; the version that ships with the GUI comes back' : '') + '?</span>' +
+          '<button type="button" class="btn btn-sm btn-danger me-1" id="pluginRemoveYes-' + esc(id) + '">Remove</button>' +
+          '<button type="button" class="btn btn-sm btn-outline-secondary" id="pluginRemoveNo-' + esc(id) + '">Cancel</button>';
+        row.querySelector('.btn-outline-secondary').addEventListener('click', renderManager);
+        row.querySelector('.btn-danger').addEventListener('click', function () {
+          row.querySelectorAll('button').forEach(function (x) { x.disabled = true; });
+          uninstall(id).then(renderManager, renderManager);
+        });
+      });
+    });
     box.querySelectorAll('.form-check-input').forEach(function (inp) {
       inp.addEventListener('change', function () {
         var id = inp.closest('.plugin-row').getAttribute('data-plugin');
         inp.disabled = true;
         var change = /^pluginAllow-/.test(inp.id) ? setAllowed(id, inp.checked) : setEnabled(id, inp.checked);
         change.then(renderManager, renderManager);
+      });
+    });
+  }
+
+  // ------------------------------------------------------------ install from a folder
+
+  function canInstall() {
+    var api = window.electronAPI;
+    return !!(api && typeof api.pickPluginFolder === 'function' && typeof api.installPluginFolder === 'function');
+  }
+
+  function linesHtml(cls, title, lines) {
+    if (!lines || !lines.length) return '';
+    return '<div class="' + cls + ' mt-1"><b>' + esc(title) + '</b><ul class="mb-0">' +
+      lines.map(function (l) { return '<li>' + esc(l) + '</li>'; }).join('') + '</ul></div>';
+  }
+
+  /** The check of a folder, with Install / Replace when it passed. */
+  function renderInstallCheck(r) {
+    var box = document.getElementById('pluginInstallBox');
+    if (!box) return;
+    var m = r.manifest || {};
+    var verb = r.existing ? 'Replace' : 'Install';
+    box.innerHTML = '<div class="plugin-install card card-body p-2 mb-2" data-ok="' + (r.ok ? '1' : '0') + '">' +
+      '<div><strong>' + esc(m.title || r.id || 'Plugin') + '</strong> ' + (r.id ? '<code>' + esc(r.id) + '</code> ' : '') +
+      '<span class="endo-muted">' + esc(m.version || '') + (m.isolation ? ' · ' + esc(m.isolation) : '') + '</span></div>' +
+      '<div class="endo-muted small text-break">' + esc(r.folder || '') +
+      (r.files !== undefined ? ' · ' + r.files + ' files' : '') + '</div>' +
+      (r.ok && r.existing ? '<div class="small mt-1">Replaces the installed version ' + esc(r.existing.version || '?') + '.</div>' : '') +
+      linesHtml('endo-refused', r.ok ? '' : 'Cannot install:', r.errors) +
+      linesHtml('endo-muted small', 'Warnings:', r.warnings) +
+      '<div class="mt-2 d-flex gap-2">' +
+      (r.ok ? '<button type="button" class="btn btn-sm btn-primary" id="pluginInstallGo">' + verb + '</button>' : '') +
+      '<button type="button" class="btn btn-sm btn-outline-secondary" id="pluginInstallCancel">' + (r.ok ? 'Cancel' : 'Close') + '</button>' +
+      '</div></div>';
+    box.querySelector('#pluginInstallCancel').addEventListener('click', function () { box.innerHTML = ''; });
+    var go = box.querySelector('#pluginInstallGo');
+    if (go) go.addEventListener('click', function () {
+      go.disabled = true;
+      installFolder(r.folder, { replace: !!r.existing });
+    });
+  }
+
+  /** Pick a folder and check it; nothing is copied until the user confirms. */
+  function pickToInstall() {
+    if (!canInstall()) return Promise.resolve(null);
+    return Promise.resolve(window.electronAPI.pickPluginFolder()).then(function (folder) {
+      return folder ? checkFolder(folder) : null;
+    });
+  }
+
+  function checkFolder(folder) {
+    return Promise.resolve(window.electronAPI.checkPluginFolder(folder)).then(function (r) {
+      renderInstallCheck(r);
+      return r;
+    });
+  }
+
+  /**
+   * Validate and copy a folder into the installed plugins, then load it
+   * without a restart (a window plugin needs one: its code runs in the main
+   * process). An installed plugin of the same id is replaced only with
+   * { replace: true }.
+   */
+  function installFolder(folder, opts) {
+    if (!canInstall()) return Promise.resolve({ ok: false, errors: ['needs the desktop app'] });
+    return ready.then(function () {
+      return window.electronAPI.installPluginFolder(folder, opts || {});
+    }).then(function (r) {
+      if (!r || !r.ok) { renderInstallCheck(r || { errors: ['no answer'] }); return r; }
+      return addInstalled(r).then(function (p) {
+        var box = document.getElementById('pluginInstallBox');
+        if (box) box.innerHTML = '';
+        renderManager();
+        var text = (r.replaced ? 'Replaced' : 'Installed') + ' version ' + (r.manifest.version || '?') + ': ' +
+          (p.state === 'active' ? 'active now.' : STATE_TEXT[p.state] || p.state) + (p.error ? ' (' + p.error + ')' : '');
+        if (MM.showToast) MM.showToast(r.manifest.title || r.id, text, p.state === 'active' || p.state === 'restart' ? 'success' : 'warning');
+        return r;
+      });
+    });
+  }
+
+  function canUninstall() {
+    var api = window.electronAPI;
+    return !!(api && typeof api.uninstallPlugin === 'function');
+  }
+
+  /** The bundled plugin of an id, read again from web/plugins (null when none ships). */
+  function bundledPlugin(id) {
+    var bundledBase = new URL('plugins/', document.baseURI).href;
+    return fetchJson(bundledBase + 'index.json').then(function (idx) {
+      if ((idx.plugins || []).indexOf(id) < 0) return null;
+      var base = bundledBase + id + '/';
+      return fetchJson(base + 'plugin.json').then(function (m) {
+        return { id: id, manifest: m, base: base, source: 'bundled' };
+      }, function (e) {
+        return { id: id, manifest: null, base: base, source: 'bundled', error: e.message };
+      });
+    }).catch(function () { return null; });
+  }
+
+  /**
+   * Remove an installed plugin: it is unloaded, its folder deleted, and a
+   * bundled plugin of the same id takes its place again. Its settings stay,
+   * so installing it again keeps them. A window plugin's main-process code
+   * stops only with a restart of the GUI.
+   */
+  function uninstall(id) {
+    var p = byId(id);
+    if (!canUninstall() || !p || p.source !== 'installed') {
+      return Promise.resolve({ ok: false, errors: ['"' + id + '" is not an installed plugin'] });
+    }
+    var title = (p.manifest && p.manifest.title) || id;
+    return Promise.resolve(window.electronAPI.uninstallPlugin(id)).then(function (r) {
+      if (!r || !r.ok) {
+        if (MM.showToast) MM.showToast(title, 'Not removed: ' + ((r && r.errors || []).join('; ') || 'no answer'), 'danger');
+        return r;
+      }
+      var at = plugins.indexOf(p);
+      if (isActive(p)) removeAll(p);
+      plugins.splice(at, 1);
+      if (MM.endo.frames && MM.endo.frames.forget) MM.endo.frames.forget(p.base);
+      var isWindow = p.manifest && p.manifest.isolation === 'window';
+      return bundledPlugin(id).then(function (b) {
+        if (!b) return null;
+        assess([b], pluginSchema);
+        plugins.splice(at, 0, b);
+        return b.state === 'pending' ? apply(b).then(function () { return b; }) : b;
+      }).then(function (b) {
+        notify({ plugin: id, uninstalled: true });
+        var text = 'Removed from this PC' + (b ? '; the version that ships with the GUI is ' + (STATE_TEXT[b.state] || b.state) : '') +
+          (isWindow ? '. Restart the GUI to stop its main-process code.' : '.');
+        if (MM.showToast) MM.showToast(title, text, 'success');
+        return r;
+      });
+    });
+  }
+
+  /** Put a freshly installed plugin in the list (in place of one with its id) and load it. */
+  function addInstalled(r) {
+    var old = byId(r.id);
+    var at = old ? plugins.indexOf(old) : plugins.length;
+    if (old) {
+      if (isActive(old)) removeAll(old);
+      plugins.splice(at, 1);
+    }
+    if (MM.endo.frames && MM.endo.frames.forget) MM.endo.frames.forget(r.base);
+    var p = { id: r.id, manifest: r.manifest, base: r.base, source: 'installed', replacesBundled: !!r.bundled };
+    assess([p], pluginSchema);
+    if (r.manifest.isolation === 'window' && p.state !== 'refused') {
+      p.state = 'restart';
+      p.error = 'its code runs in the main process: restart the GUI, then allow it here';
+    }
+    plugins.splice(at, 0, p);
+    var load = p.state === 'pending' ? apply(p) : Promise.resolve();
+    return load.then(function () {
+      notify({ plugin: p.id, installed: true });
+      return p;
+    });
+  }
+
+  // ------------------------------------------------------------ ask when a service is opened
+
+  function declinedSet() {
+    try { return new Set(JSON.parse(localStorage.getItem(SERVICE_DECLINED_KEY) || '[]')); } catch (e) { return new Set(); }
+  }
+  function saveDeclined(set) {
+    try { localStorage.setItem(SERVICE_DECLINED_KEY, JSON.stringify(Array.from(set).sort())); } catch (e) { /* storage unavailable */ }
+  }
+
+  /** The plugin a service (in that Consul) delivers, or null. */
+  function offerOf(service, consulUrl) {
+    return plugins.filter(function (p) {
+      return p.source === 'service' && !p.conflict && p.service === service && consulOf(p.consulUrl) === consulOf(consulUrl);
+    })[0] || null;
+  }
+
+  /**
+   * What a service offers, for its row in the Services view: null, or
+   * { id, title, state, mode (its first navigator's view, when active),
+   *   declined (Not now was chosen), canAllow (the user is an administrator) }.
+   */
+  function serviceOffer(service, consulUrl) {
+    var p = offerOf(service, consulUrl);
+    if (!p) return null;
+    var nav = isActive(p) ? contrib(p, 'navigators')[0] : null;
+    return { id: p.id, title: (p.manifest && p.manifest.title) || p.id, state: p.state,
+             mode: nav ? modeFor(p, nav) : '', declined: declinedSet().has(serviceKey(p)),
+             canAllow: !MM.viewHas || MM.viewHas('admin') };
+  }
+
+  /** The service's plugin.json, fetched and checked; no code is run. */
+  function previewService(p) {
+    var files = p.local ? Promise.resolve() : Promise.resolve().then(function () {
+      return hooks.fetchServiceFiles({ service: p.service, consulUrl: p.consulUrl, folder: p.folder });
+    }).catch(function () { /* the copy on disk may still do */ });
+    return files.then(function () { return fetchJson(p.base + 'plugin.json'); }).then(function (m) {
+      var issues = C().lintPlugin(m, { schema: pluginSchema, source: 'service' });
+      if (m && m.plugin !== p.id) issues.push({ rule: 'S', severity: 'error', path: 'plugin', message: 'does not match Meta.gui_plugin' });
+      return { manifest: m, issues: issues };
+    });
+  }
+
+  /** The popup: resolves true for Install, false for Not now (or closed). */
+  function showAllowModal(p, m) {
+    return new Promise(function (resolve) {
+      var old = document.getElementById('servicePluginModal');
+      if (old) { var inst = bootstrap.Modal.getInstance(old); if (inst) inst.dispose(); old.remove(); }
+      var uses = ((m.binds || {}).uses || []);
+      var caps = ((m.requires || {}).capabilities || []);
+      var POINT_TEXT = { navigators: 'a view in the nav rail', 'stage.views': 'a page', 'drawer.tabs': 'a Bench drawer tab',
+                         'dock.sections': 'a Bench dock section', 'file.views': 'a file view', commands: 'a command',
+                         'ribbon.groups': 'ribbon buttons', kinds: 'a tile kind', settings: 'settings' };
+      var c = m.contributes || {};
+      var adds = Object.keys(c).filter(function (k) { return Array.isArray(c[k]) && c[k].length; }).map(function (k) {
+        var names = c[k].map(function (e) { return e.title || e.kind || e.id || e.key || e.group; }).filter(Boolean);
+        return (POINT_TEXT[k] || k) + (names.length ? ' (' + names.join(', ') + ')' : '');
+      }).join('; ');
+      var el = document.createElement('div');
+      el.className = 'modal fade';
+      el.id = 'servicePluginModal';
+      el.tabIndex = -1;
+      el.setAttribute('aria-labelledby', 'servicePluginModalTitle');
+      el.setAttribute('aria-hidden', 'true');
+      el.innerHTML = '<div class="modal-dialog"><div class="modal-content">' +
+        '<div class="modal-header"><h5 class="modal-title" id="servicePluginModalTitle">Install ' + esc(m.title || p.id) + '?</h5>' +
+        '<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>' +
+        '<div class="modal-body">' +
+        '<p>The service <strong>' + esc(p.service) + '</strong> comes with a plugin for this GUI.</p>' +
+        '<dl class="row small mb-2">' +
+        '<dt class="col-4">Plugin</dt><dd class="col-8"><code>' + esc(p.id) + '</code> ' + esc(m.version || '') + '</dd>' +
+        (m.description ? '<dt class="col-4">What it is</dt><dd class="col-8">' + esc(m.description) + '</dd>' : '') +
+        (adds ? '<dt class="col-4">Adds</dt><dd class="col-8">' + esc(adds) + '</dd>' : '') +
+        (caps.length ? '<dt class="col-4">May</dt><dd class="col-8">' + caps.map(function (c) { return '<code>' + esc(c) + '</code>'; }).join(', ') + '</dd>' : '') +
+        (uses.length ? '<dt class="col-4">Also calls</dt><dd class="col-8">' + uses.map(function (u) { return '<code>' + esc(u) + '</code>'; }).join(', ') + '</dd>' : '') +
+        '</dl>' +
+        '<p class="endo-muted small mb-0">Install downloads it from the service and runs it in sandboxed frames, on this PC. ' +
+        'Change this later under Administrator &rarr; Plugins.</p></div>' +
+        '<div class="modal-footer">' +
+        '<button type="button" class="btn btn-outline-secondary" id="servicePluginNo" data-bs-dismiss="modal">Not now</button>' +
+        '<button type="button" class="btn btn-primary" id="servicePluginYes">Install</button></div></div></div>';
+      document.body.appendChild(el);
+      var yes = false;
+      var modal = bootstrap.Modal.getOrCreateInstance(el);
+      el.querySelector('#servicePluginYes').addEventListener('click', function () { yes = true; modal.hide(); });
+      el.addEventListener('hidden.bs.modal', function () {
+        modal.dispose();
+        el.remove();
+        resolve(yes);
+      });
+      modal.show();
+    });
+  }
+
+  /**
+   * Ask an administrator whether to install the plugin a service delivers
+   * (allow it on this PC). Resolves 'allowed', 'declined', 'failed',
+   * 'refused' (its plugin.json does not pass) or 'none' (nothing to ask:
+   * no plugin, already decided, not an administrator). Not now is
+   * remembered; { force: true } asks again anyway.
+   */
+  function askToAllow(service, consulUrl, opts) {
+    return ready.then(function () {
+      var p = offerOf(service, consulUrl);
+      if (!p || p.state !== 'blocked') return 'none';
+      if (MM.viewHas && !MM.viewHas('admin')) return 'none';
+      var key = serviceKey(p);
+      if (!(opts && opts.force) && declinedSet().has(key)) return 'declined';
+      return previewService(p).then(function (pv) {
+        if (C().hasErrors(pv.issues)) {
+          console.warn('[plugins] ' + p.id + ' from ' + p.service + ' does not pass its checks; not offered');
+          return 'refused';
+        }
+        return showAllowModal(p, pv.manifest).then(function (yes) {
+          var d = declinedSet();
+          if (!yes) { d.add(key); saveDeclined(d); return 'declined'; }
+          d.delete(key);
+          saveDeclined(d);
+          return setServiceAllowed(p, true).then(function (ok) { return ok ? 'allowed' : 'failed'; });
+        });
+      }, function (e) {
+        console.warn('[plugins] ' + p.id + ': no readable plugin.json from ' + p.service + ':', e.message || e);
+        return 'refused';
       });
     });
   }
@@ -1059,6 +1387,12 @@
     fileViewProviders: fileViewProviders,
     modeChanged: modeChanged,
     openManager: openManager,
+    canInstall: canInstall,
+    checkFolder: checkFolder,
+    installFolder: installFolder,
+    uninstall: uninstall,
+    serviceOffer: serviceOffer,
+    askToAllow: askToAllow,
     onChange: function (fn) {
       listeners.push(fn);
       return function () { listeners = listeners.filter(function (f) { return f !== fn; }); };

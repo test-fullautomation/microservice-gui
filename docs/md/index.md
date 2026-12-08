@@ -150,7 +150,8 @@ runs asks whether to restart it in dev mode.
 ## Views, commands, keys, status bar and theme
 
 The **nav rail** at the left edge switches the view: Services, Bench,
-and the views plugins add (Sessions; Project in the developer view). The
+and the views plugins add (Project in the developer view; Sessions once
+turned on). The
 left pane next to it shows the current view's list. At the rail's foot:
 the theme (sun/moon) and **Config**, the configuration.
 
@@ -195,8 +196,9 @@ session you pick, its console: state and actions, progress, steps,
 devices and log. Pick a session in either place and the other follows.
 
 Its data is simulated from the clock (`sim.js`); its buttons control
-nothing and say so. It needs no service: start the GUI and open the tab
-(Ctrl+K "sessions"). Turn it off under *Administrator → Plugins*.
+nothing and say so. It is **off by default**: turn it on under
+*Administrator → Plugins* (it stays on, on that PC). It needs no service:
+then open the tab (Ctrl+K "sessions").
 
 For plugin authors, this is what it uses:
 
@@ -634,7 +636,20 @@ what it added at once, and tiles of its kinds show *enable the plugin*.
 - **Bundled** plugins live in `web/plugins/<id>/` and are listed in
   `web/plugins/index.json`; **installed** ones in
   `%APPDATA%\DevAtServGUI\plugins\<id>\` (they win over a bundled plugin of
-  the same id). Installed plugins cannot run in their own window.
+  the same id). An installed window plugin runs only once it is on the
+  window-plugin allow-list, and starts with the next start of the GUI.
+- **Install from a folder.** *Administrator → Plugins → Install from
+  folder…* checks a plugin folder before anything is copied: `plugin.json`
+  must lint without errors (as `tools/endo-lint.js`), every `entry` and
+  every module it imports must be in the folder, and the folder may hold
+  no links, at most 2000 files and 50 MB. The dialog lists the errors and
+  warnings; **Install** copies the folder to
+  `%APPDATA%\DevAtServGUI\plugins\<id>\` and loads the plugin at once.
+  An id that is already installed offers **Replace** (the old copy is
+  swapped out only when the new one is complete).
+  **Remove** on an installed plugin (it asks first) unloads it and deletes
+  its folder; a bundled plugin of the same id comes back. Its settings are
+  kept for a later install. A window plugin stops only after a restart.
 - A plugin is a `plugin.json` (`web/js/endo/contract/plugin.schema.json`)
   plus ES modules. Contribution points: `kinds`, `ribbon.groups`,
   `commands`, `navigators`, `stage.views`, `dock.sections`,
@@ -690,6 +705,15 @@ their Consul registration and serve the `ServiceGui` contract themselves.
   *Administrator → Plugins* ("Allowed on this PC"); the choice is kept per
   PC, per plugin, service and Consul: the same names in another Consul are
   another publisher and are asked for again.
+- **Asked when the service is opened.** An administrator who clicks such a
+  service in the sidebar gets a popup: the plugin, its version, what it
+  adds, what it may do and which other services it calls (read from its
+  `plugin.json`; no code runs, and a plugin that fails its checks is not
+  offered). **Install** allows it and opens its view; **Not now** shows the
+  service as usual and is remembered on this PC, with an *Install…* button
+  above the service's panel to change your mind. Once allowed, the bar
+  says what the service adds, with *Open*. In the User and Developer views
+  there is no popup, only a note that an administrator can turn it on.
 - A service's plugin runs **only in sandboxed frames**: `"isolation":
   "frame"`, every contribution an `entry` module, no `shell` views or
   actions, no main-process code, no tile `kinds` (a kind would run with

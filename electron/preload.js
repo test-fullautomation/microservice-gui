@@ -953,6 +953,20 @@ contextBridge.exposeInMainWorld('electronAPI', {
   setWindowPluginAllowed: (id, allowed) => ipcRenderer.invoke('plugin-allow', { id: id, allowed: !!allowed }),
 
   /**
+   * Install a plugin from a folder into <userData>/plugins/<id>/.
+   * pickPluginFolder() opens the folder dialog (null when cancelled);
+   * checkPluginFolder() validates and changes nothing; installPluginFolder()
+   * validates again and copies (replace: overwrite an installed one).
+   * @returns {Promise<{ok, id, manifest, errors: string[], warnings: string[],
+   *                    existing, bundled, installed?, replaced?, conflict?}>}
+   */
+  pickPluginFolder: () => ipcRenderer.invoke('plugin-install-pick'),
+  checkPluginFolder: (folder) => ipcRenderer.invoke('plugin-install-check', { folder: folder }),
+  installPluginFolder: (folder, opts) => ipcRenderer.invoke('plugin-install', { folder: folder, replace: !!(opts && opts.replace) }),
+  /** Remove an installed plugin's folder. @returns {Promise<{ok, id, errors: string[], bundled}>} */
+  uninstallPlugin: (id) => ipcRenderer.invoke('plugin-uninstall', { id: id }),
+
+  /**
    * Plugins installed on this PC: <userData>/plugins/<id>/plugin.json.
    * The page imports their entries from `base` (a file:// URL ending in /).
    * @returns {Array<{id: string, base: string, manifest?: object, error?: string}>}

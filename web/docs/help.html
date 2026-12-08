@@ -328,7 +328,7 @@
         <li><strong>The page</strong> without a chosen session is an overview: counts and pass rate, the running sessions as live cards, the finished ones in a grid.  Click one to open it.</li>
         <li><strong>One session</strong> shows its state and actions (<em>Pause</em> and <em>Stop</em> while it runs, <em>Run again</em> and <em>Open report</em> when finished), the facts (bench, DUT, software, config set, times), the steps, the devices with live readings (running) or the result with the failed tests (finished), and the log with a filter, <em>debug</em> and <em>follow</em>.  <em>Sessions</em> above the title, or Esc, goes back.</li>
         <li>Choosing a session in the pane or on the page shows it in both.</li>
-        <li>Turn it off under <em>Administrator &rarr; Shell &rarr; Plugins</em>.</li>
+        <li>It is a demo and off by default: turn it on under <em>Administrator &rarr; Shell &rarr; Plugins</em>.</li>
       </ul>
     </section>
 
@@ -612,6 +612,9 @@
         <li>Turning a plugin off removes what it added; tiles of its kinds and views it draws say which plugin to turn on.</li>
         <li>Plugin code runs in sandboxed frames, apart from the rest of the GUI.  Plugins that open their own window and may start processes (Graph Studio) run only when they are on the allow-list, set in the same dialog.</li>
         <li>Installed plugins live in <code>%APPDATA%\DevAtServGUI\plugins\&lt;id&gt;\</code> and win over a bundled plugin of the same id.</li>
+        <li><em>Install from folder&hellip;</em> in the same dialog checks a plugin folder first (its <code>plugin.json</code>, every module it names or imports, no links, at most 2000 files and 50&nbsp;MB) and lists what is wrong.  <em>Install</em> copies it and loads it at once; a plugin that is already installed offers <em>Replace</em>.</li>
+        <li><em>Remove</em> on an installed plugin unloads it and deletes its folder, after asking; a plugin of the same id that ships with the GUI comes back.</li>
+        <li>A service can bring its own plugin.  When an administrator opens such a service, a popup shows what the plugin adds and asks to install it: <em>Install</em> turns it on and opens its view, <em>Not now</em> shows the service as usual (an <em>Install&hellip;</em> button stays above its panel).  Other views only see a note.</li>
       </ul>
     </section>
 

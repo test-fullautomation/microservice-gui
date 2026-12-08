@@ -3702,3 +3702,17 @@ body.view-no-admin .infra-pill { cursor: default; }
 /* A flow's own state in a group member's header (pause / resume). */
 .tpr-member-flow { font-size: 0.75rem; color: var(--muted); margin-left: 0.4rem; }
 .tpr-member-flow.tpr-paused { color: #9a6700; font-weight: 600; }
+
+/* A plugin the open service delivers: above its panel (app.js _servicePluginBar). */
+.service-plugin-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-bottom: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--bs-border-color, #d0d7de);
+  border-radius: 0.375rem;
+  background: var(--bs-tertiary-bg, #f6f8fa);
+  font-size: 0.875rem;
+}

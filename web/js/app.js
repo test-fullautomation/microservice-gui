@@ -2643,6 +2643,7 @@
           _selectedService = { name: svc.name, infoKey: infoKey, consul: svcWithUrl, info: null };
           if (svc.gui) _openConsulServiceGui(_selectedService);
           else { _showServiceOverview(_selectedService); _refreshClassicPanelBtn(_selectedService); }
+          _servicePluginBar(_selectedService, true);
           if (_devMode) _renderInspector(_selectedService);
           // Visual selection across all groups
           document
@@ -2684,7 +2685,71 @@
     if (row) row.classList.add('active');
     if (svc.gui) _openConsulServiceGui(_selectedService, opts);
     else { _showServiceOverview(_selectedService); _refreshClassicPanelBtn(_selectedService); }
+    _servicePluginBar(_selectedService, false);
     if (_devMode) _renderInspector(_selectedService);
+  }
+
+  /**
+   * The plugin a service delivers, above its panel. Opened from the
+   * sidebar (`ask`), a plugin not allowed yet is offered to an
+   * administrator in a popup; Install allows it and opens its view, Not
+   * now shows the service as usual and is remembered (the bar keeps an
+   * Install button). Others see that an administrator can turn it on. An
+   * active plugin gets an Open link to its view.
+   */
+  function _servicePluginBar(sel, ask) {
+    var content = document.getElementById(DIV_NAME.SERVICE_CONTENT_DIV);
+    var bar = document.getElementById('servicePluginBar');
+    if (!bar && content && content.parentNode) {
+      bar = document.createElement('div');
+      bar.id = 'servicePluginBar';
+      bar.className = 'service-plugin-bar';
+      bar.hidden = true;
+      content.parentNode.insertBefore(bar, content);
+    }
+    var P = MM.endo && MM.endo.plugins;
+    if (!bar) return;
+    if (!P || !P.serviceOffer || !sel || !sel.consul || !sel.consul.gui) { bar.hidden = true; return; }
+    P.ready.then(function () {
+      if (_selectedService !== sel) return;
+      var o = P.serviceOffer(sel.name, sel.consul.consulUrl);
+      var hide = function () { bar.hidden = true; bar.innerHTML = ''; };
+      if (!o) { hide(); return; }
+      var name = '<strong>' + _escapeHtml(o.title) + '</strong>';
+      if (o.state === 'active' || o.state === 'loading') {
+        bar.innerHTML = '<i class="bi bi-puzzle me-2"></i><span>This service adds ' + name + ' to the GUI.</span>' +
+          (o.mode ? ' <button type="button" class="btn btn-sm btn-link p-0 ms-2" id="servicePluginOpen">Open</button>' : '');
+        var open = bar.querySelector('#servicePluginOpen');
+        if (open) open.addEventListener('click', function () { switchMode(o.mode); });
+      } else if (o.state === 'blocked' && o.canAllow) {
+        if (ask && !o.declined) {
+          hide();
+          P.askToAllow(sel.name, sel.consul.consulUrl).then(function (res) {
+            if (res === 'allowed') {
+              var now = P.serviceOffer(sel.name, sel.consul.consulUrl);
+              if (now && now.mode && _selectedService === sel) switchMode(now.mode);
+            }
+            _servicePluginBar(sel, false);
+          });
+          return;
+        }
+        bar.innerHTML = '<i class="bi bi-puzzle me-2"></i><span>This service offers the plugin <code>' + _escapeHtml(o.id) + '</code>.</span>' +
+          ' <button type="button" class="btn btn-sm btn-outline-primary ms-2" id="servicePluginInstall">Install…</button>';
+        bar.querySelector('#servicePluginInstall').addEventListener('click', function () {
+          P.askToAllow(sel.name, sel.consul.consulUrl, { force: true }).then(function (res) {
+            var now = P.serviceOffer(sel.name, sel.consul.consulUrl);
+            if (res === 'allowed' && now && now.mode && _selectedService === sel) switchMode(now.mode);
+            _servicePluginBar(sel, false);
+          });
+        });
+      } else if (o.state === 'blocked') {
+        bar.innerHTML = '<i class="bi bi-puzzle me-2"></i><span>This service offers the plugin <code>' + _escapeHtml(o.id) +
+          '</code>; an administrator can turn it on under Administrator &rarr; Plugins.</span>';
+      } else if (o.state === 'disabled') {
+        bar.innerHTML = '<i class="bi bi-puzzle me-2"></i><span>' + name + ' from this service is turned off under Administrator &rarr; Plugins.</span>';
+      } else { hide(); return; }
+      bar.hidden = _currentMode !== 'services';
+    });
   }
 
   /**
@@ -4938,6 +5003,8 @@
     var fleetContent = document.getElementById('fleetContent');
     var creatorContent = document.getElementById('creatorContent');
     if (serviceContent) serviceContent.style.display = mode === 'services' ? '' : 'none';
+    var pluginBar = document.getElementById('servicePluginBar');
+    if (pluginBar && pluginBar.innerHTML) pluginBar.hidden = mode !== 'services';
     if (fleetContent) fleetContent.style.display = mode === 'fleet' ? '' : 'none';
     if (creatorContent) creatorContent.style.display = mode === 'creator' ? '' : 'none';
     var testProjectContent = document.getElementById('testProjectContent');
@@ -8782,6 +8849,7 @@
     MM.endo.plugins.onChange(function (ev) {
       _syncSidebarSwitch();
       if (ev && ev.ready) return;
+      if (_selectedService) _servicePluginBar(_selectedService, false);
       // A file view may have come or gone: draw the open one again.
       if (_tpvViewState && _tpvViewState.tab !== 'script' && _tpvViewState.cacheRes) _tpvShowTab(_tpvViewState.tab);
       if (_tpgState && _tpgState.tab === 'diagram' && _tpgState.res) _tpgShowTab('diagram');

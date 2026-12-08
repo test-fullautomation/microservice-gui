@@ -10,7 +10,9 @@ code: the user picks it under **Configuration → Plugins → Service caller**.
 | `nav.js` | the left pane: which service it calls |
 | `view.js` | the page: method, JSON arguments, Call, the answer |
 
-To try it, copy the folder to `%APPDATA%\DevAtServGUI\plugins\service-caller\`
-(or `web/plugins/` and add the id to `web/plugins/index.json`), replace
-`hello.v1.Greeter` in `binds.grpc` with your service's proto service and
-restart the GUI. The guide is `docs/md/plugin_guide.md`.
+To try it, replace `hello.v1.Greeter` in `binds.grpc` with your service's
+proto service, then either use **Administrator → Plugins → Install from
+folder…** and pick this folder (it is checked first and loaded at once), or
+copy it to `%APPDATA%\DevAtServGUI\plugins\service-caller\` (or
+`web/plugins/` and add the id to `web/plugins/index.json`) and restart the
+GUI. The guide is `docs/md/plugin_guide.md`.

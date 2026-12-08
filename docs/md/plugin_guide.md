@@ -41,6 +41,14 @@ service-caller/
 4. Restart the GUI (or Ctrl+R). **Administrator → Plugins** lists it, with
    the reason if it was refused.
 
+**Or install it from the GUI.** *Administrator → Plugins → Install from
+folder…* runs the same checks on the folder you pick, plus: every `entry`
+and every module it imports (`import … from './x.js'`) is in the folder, no
+links, at most 2000 files and 50 MB. It lists what is wrong before anything
+is copied; **Install** copies the folder to the installed plugins and loads
+it without a restart. Picking it again after a change offers **Replace**.
+Window plugins still need a restart. **Remove** on its row uninstalls it.
+
 ## 2. The manifest
 
 ```json
@@ -211,7 +219,28 @@ It runs in a sandboxed frame, its own process:
 - **Only its own modules.** `import` works between files of its folder;
   nothing is loaded from the internet.
 
-## 7. Test it
+## 7. What the user sees before it runs
+
+Users decide from what the manifest says, so write it for them:
+
+- **Install from a folder** checks the folder before anything is copied:
+  the manifest lints without errors, every `entry` and every module it
+  imports is in the folder, no links, at most 2000 files and 50 MB (a
+  `node_modules` folder counts: ship only what the plugin loads). Installing
+  the same id again offers **Replace**, showing the installed `version`
+  and the new one.
+- **A plugin a service delivers** is offered to an administrator in a
+  popup when they open the service. It shows `title`, `version`,
+  `description` ("What it is"), the `title` of each contribution ("Adds"),
+  `requires.capabilities` ("May") and `binds.uses` ("Also calls"). The
+  first `navigators` entry is the view opened after **Install**. A plugin
+  that fails its checks is not offered at all, so lint it in the service's
+  build.
+- **A bundled plugin** can ship turned off: add its id to `"off"` in
+  `web/plugins/index.json` (the Sessions demo does). An administrator turns
+  it on under Administrator → Plugins.
+
+## 8. Test it
 
 - **Lint:** `node tools/endo-lint.js <folder>`.
 - **Unit tests:** test the logic of your modules with Node, as
@@ -221,10 +250,12 @@ It runs in a sandboxed frame, its own process:
   template into a throw-away profile, opens its view, sets its service in
   Configuration and reads the frame's text. Copy it for your plugin and run
   it with `node_modules/electron/dist/electron.exe test/gui/<file>.js`.
+  `test_gui_plugin_install.js` shows installing from a folder, and
+  `test_gui_service_plugin_ask.js` a plugin a service delivers.
 - **By hand:** start the GUI with `--dev`, open your view, then
   Administrator → Plugins to turn it off and on again.
 
-## 8. Checklist before you ship
+## 9. Checklist before you ship
 
 - [ ] `plugin` id = folder name; `version` raised when it changes
 - [ ] `requires.shell` is the oldest shell it works with (`^2.5` with settings)
@@ -233,4 +264,7 @@ It runs in a sandboxed frame, its own process:
 - [ ] every view handles "no service chosen" and failed calls
 - [ ] colours from theme variables, with fallbacks
 - [ ] timers stop in `suspend` / `destroy`
+- [ ] a `description` and a `title` on every contribution: users read them before installing
+- [ ] the main view is the first `navigators` entry
+- [ ] the folder holds only what it loads (no links, no stray `node_modules`)
 - [ ] a README: what it adds, its settings, the services it calls
