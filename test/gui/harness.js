@@ -42,6 +42,9 @@ const OUT = path.join(__dirname, 'output');
 // while covered (otherwise transitions freeze and screenshots come out empty).
 const USER_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-gui-probe-'));
 app.setPath('userData', USER_DATA);
+// The preload finds installed plugins in <DASGUI_USER_DATA>/plugins (main.js
+// sets it; without it, the source tree): the probe's profile, not the user's.
+process.env.DASGUI_USER_DATA = USER_DATA;
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');

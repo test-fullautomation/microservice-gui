@@ -26,7 +26,7 @@
   'use strict';
 
   /** Shell API version. Minor bumps for additive contract changes. */
-  var SHELL_VERSION = '2.4.0';
+  var SHELL_VERSION = '2.5.0';
 
   var LAYERS = ['operator', 'session', 'config', 'execution', 'runner', 'signals', 'bits'];
 
@@ -569,7 +569,46 @@
     // Meta.gui_plugin) is code from another team: it runs only in frames,
     // reaches only that service, and uses nothing the shell itself has.
     var bound = manifest.binds && Array.isArray(manifest.binds.grpc) ? manifest.binds.grpc : [];
+    // Settings (Configuration -> Plugins): one key each, a default of the
+    // setting's type, choices only for a choice.
+    var settingType = {};
+    var settings = Array.isArray(c.settings) ? c.settings : [];
+    settings.forEach(function (s, i) {
+      if (!s || typeof s.key !== 'string') return;
+      var at = 'contributes.settings[' + i + ']';
+      if (settingType[s.key]) add('P', 'error', at + '.key', 'duplicate setting "' + s.key + '"');
+      settingType[s.key] = s.type;
+      if (s.type === 'choice' && !(Array.isArray(s.choices) && s.choices.length)) {
+        add('P', 'error', at + '.choices', 'a choice setting lists its choices');
+      }
+      if (s.type !== 'choice' && s.choices) add('P', 'warn', at + '.choices', 'choices are used only by a choice setting');
+      if (s['default'] !== undefined) {
+        var d = s['default'];
+        var want = s.type === 'boolean' ? 'boolean' : s.type === 'number' ? 'number' : 'string';
+        if (typeof d !== want) add('P', 'error', at + '.default', 'the default of a ' + s.type + ' setting is a ' + want);
+        else if (s.type === 'choice' && Array.isArray(s.choices) && s.choices.indexOf(d) < 0) {
+          add('P', 'error', at + '.default', '"' + d + '" is not one of its choices');
+        } else if (s.type === 'service' && d !== '' && !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(d)) {
+          add('P', 'error', at + '.default', '"' + d + '" is not a Consul service name');
+        }
+      }
+    });
+    var bindsService = manifest.binds && manifest.binds.service;
+    // R9: settings and binds.service came with shell 2.5; an older GUI must
+    // refuse the manifest, not load a plugin that has no settings.
+    if ((settings.length || bindsService) && typeof req.shell === 'string' && satisfies(req.shell, '2.4.99')) {
+      add('R9', 'warn', settings.length ? 'contributes.settings' : 'binds.service',
+          (settings.length ? 'settings' : 'binds.service') + ' need shell ^2.5: require "^2.5" so an older GUI refuses the manifest');
+    }
+    if (bindsService && opts.source !== 'service' && settingType[bindsService] !== 'service') {
+      add('P', 'error', 'binds.service', settingType[bindsService]
+        ? 'the setting "' + bindsService + '" is a ' + settingType[bindsService] + ', not a service'
+        : 'names no setting: add { "key": "' + bindsService + '", "type": "service" } to contributes.settings');
+    }
     if (opts.source === 'service') {
+      if (bindsService) {
+        add('P', 'error', 'binds.service', 'a plugin a service delivers is bound to that service; binds.service is for plugins shipped with the GUI or installed');
+      }
       if (manifest.isolation !== 'frame') {
         add('P', 'error', 'isolation', 'a plugin a service delivers runs in frames: "isolation": "frame"');
       }
@@ -612,8 +651,16 @@
       if (uses.length && (req.capabilities || []).indexOf('grpc.call') < 0 && (req.capabilities || []).indexOf('http.call') < 0) {
         add('P', 'warn', 'binds.uses', 'binds.uses without grpc.call or http.call: it can call none of them');
       }
+    } else if (bindsService) {
+      var caps2 = req.capabilities || [];
+      if (caps2.indexOf('grpc.call') < 0 && caps2.indexOf('http.call') < 0) {
+        add('P', 'warn', 'binds.service', 'binds.service without grpc.call or http.call: it can call nothing');
+      }
+      if (caps2.indexOf('grpc.call') >= 0 && !bound.length) {
+        add('P', 'warn', 'binds.grpc', 'grpc.call without binds.grpc: name the proto services of the service it calls');
+      }
     } else if (bound.length || (manifest.binds && manifest.binds.uses)) {
-      add('P', 'warn', 'binds', 'binds is used only by a plugin a service delivers; this one has no service to call');
+      add('P', 'warn', 'binds', 'binds is used only by a plugin a service delivers or one with binds.service; this one has no service to call');
     }
     return issues;
   }

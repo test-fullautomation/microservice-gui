@@ -30,6 +30,8 @@
  *   switchMode(mode), currentMode()
  *   fetchServiceFiles({ service, consulUrl, folder })  bring a service's
  *                folder up to date (resolves when done; failure is tolerated)
+ *   consulServices()  [{ name, consulUrl }] the GUI sees now, for "service"
+ *                settings (Configuration -> Plugins)
  */
 (function () {
   'use strict';
@@ -39,6 +41,7 @@
 
   var DISABLED_KEY = 'mm_plugins_disabled';
   var SERVICE_ALLOWED_KEY = 'mm_service_plugins_allowed';   // "<id>@<service>@<consul>", per PC
+  var SETTINGS_KEY = 'mm_plugin_settings';                    // { "<id>": { key: value } }, per user on this PC
   // What a service may offer, checked before anything is stored or put in a
   // selector: the plugin id as plugin.schema.json has it, a Consul name as
   // binds.uses has it.
@@ -48,7 +51,8 @@
   var PANEL = { user: 'ribbonUser', dev: 'ribbonDev', admin: 'ribbonAdmin' };
 
   var hooks = { actions: {}, views: {}, switchMode: function () {}, currentMode: function () { return ''; },
-                fetchServiceFiles: function () { return Promise.resolve(false); } };
+                fetchServiceFiles: function () { return Promise.resolve(false); },
+                consulServices: function () { return []; } };
   var pluginSchema = null;
   var plugins = [];          // { id, manifest, base, source, state, issues, error, applied }
   var listeners = [];
@@ -580,17 +584,161 @@
 
   // ------------------------------------------------------------ commands
 
-  /** A plugin's own ctx: its declared capabilities; bound to the service that delivered it, if one did. */
+  /**
+   * A plugin's own ctx: its declared capabilities and settings; bound to the
+   * service that delivered it, or to the service its binds.service setting
+   * names (Configuration -> Plugins).
+   */
   function pluginCtx(p) {
+    var b = p.manifest.binds || {};
+    var settings = settingsOf(p);
+    var head = { component: 'plugin.' + p.id, title: p.manifest.title, requires: p.manifest.requires || {} };
     if (p.source === 'service') {
-      var b = p.manifest.binds || {};
-      return MM.endo.makeCtx({ component: 'plugin.' + p.id, title: p.manifest.title,
-                               requires: p.manifest.requires || {},
-                               binds: { consul: p.service, grpc: b.grpc || [], uses: b.uses || [] } },
-                             { base: p.base, consulName: p.service, consulUrl: p.consulUrl });
+      return MM.endo.makeCtx(Object.assign(head, { binds: { consul: p.service, grpc: b.grpc || [], uses: b.uses || [] } }),
+                             { base: p.base, consulName: p.service, consulUrl: p.consulUrl, settings: settings });
     }
-    return MM.endo.makeCtx({ component: 'plugin.' + p.id, title: p.manifest.title,
-                             requires: p.manifest.requires || {}, binds: { consul: '' } }, { base: p.base });
+    if (b.service) {
+      var name = String(settings[b.service] || '');
+      var def = settingDefs(p).filter(function (s) { return s.key === b.service; })[0];
+      return MM.endo.makeCtx(Object.assign(head, { binds: { consul: name, grpc: b.grpc || [], uses: b.uses || [] } }),
+                             { base: p.base, consulName: name, consulUrl: consulUrlOf(name), settings: settings,
+                               unboundText: 'no service chosen: pick one under Configuration -> Plugins -> ' +
+                                 p.manifest.title + ' -> ' + ((def && def.title) || b.service) });
+    }
+    return MM.endo.makeCtx(Object.assign(head, { binds: { consul: '' } }), { base: p.base, settings: settings });
+  }
+
+  // ------------------------------------------------------------ settings (Configuration -> Plugins)
+
+  function settingDefs(p) {
+    return contrib(p, 'settings').filter(function (s) { return s && typeof s.key === 'string' && s.type; });
+  }
+  function storedSettings() {
+    try {
+      var o = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
+      return o && typeof o === 'object' && !Array.isArray(o) ? o : {};
+    } catch (e) { return {}; }
+  }
+  function validSetting(s, v) {
+    if (s.type === 'boolean') return typeof v === 'boolean';
+    if (s.type === 'number') return typeof v === 'number' && isFinite(v);
+    if (typeof v !== 'string') return false;
+    if (s.type === 'choice') return (s.choices || []).indexOf(v) >= 0;
+    if (s.type === 'service') return v === '' || SERVICE_NAME.test(v);
+    return true;
+  }
+  function defaultSetting(s) {
+    if (s['default'] !== undefined && validSetting(s, s['default'])) return s['default'];
+    if (s.type === 'boolean') return false;
+    if (s.type === 'number') return 0;
+    if (s.type === 'choice') return (s.choices || [])[0] || '';
+    return '';
+  }
+  /** Every setting of the plugin: what the user set, else its default. */
+  function settingsOf(p) {
+    var own = storedSettings()[p.id] || {};
+    var out = {};
+    settingDefs(p).forEach(function (s) {
+      out[s.key] = Object.prototype.hasOwnProperty.call(own, s.key) && validSetting(s, own[s.key]) ? own[s.key] : defaultSetting(s);
+    });
+    return out;
+  }
+  /** The Consul a service name is found in now ('' = the default one). */
+  function consulUrlOf(name) {
+    var hit = (hooks.consulServices() || []).filter(function (s) { return s && s.name === name; })[0];
+    return (hit && hit.consulUrl) || '';
+  }
+
+  /** Load an active plugin again (its frames get a new ctx), keeping the view the user is on. */
+  function reload(p) {
+    if (!isActive(p)) return Promise.resolve();
+    var mode = hooks.currentMode();
+    removeAll(p);
+    return apply(p).then(function () {
+      if (isActive(p) && mode.indexOf('plugin:' + p.id + '/') === 0) hooks.switchMode(mode);
+    });
+  }
+
+  /** Set one setting (validated against its definition); an active plugin is loaded again. */
+  function setSetting(id, key, value) {
+    var p = byId(id);
+    var s = p && p.manifest && settingDefs(p).filter(function (d) { return d.key === key; })[0];
+    if (!s || !validSetting(s, value)) return Promise.resolve(false);
+    var all = storedSettings();
+    var own = all[id] = (all[id] && typeof all[id] === 'object') ? all[id] : {};
+    if (settingsOf(p)[key] === value && Object.prototype.hasOwnProperty.call(own, key)) return Promise.resolve(true);
+    own[key] = value;
+    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(all)); } catch (e) { return Promise.resolve(false); }
+    return reload(p).then(function () {
+      notify({ plugin: id, settings: key });
+      return true;
+    });
+  }
+
+  /** Plugins that have settings and can run here. */
+  function withSettings() {
+    return plugins.filter(function (p) {
+      return p.manifest && settingDefs(p).length && p.state !== 'refused' && p.state !== 'unavailable';
+    });
+  }
+
+  /** The Plugins section of Configuration: one block per plugin with settings; applies at once. */
+  function renderSettings(box) {
+    if (!box) return;
+    var list = withSettings();
+    if (!list.length) { box.innerHTML = '<div class="form-text">No plugin has settings.</div>'; return; }
+    var names = {};
+    (hooks.consulServices() || []).forEach(function (s) { if (s && s.name) names[s.name] = true; });
+    var dl = '<datalist id="pluginSettingServices">' + Object.keys(names).sort().map(function (n) {
+      return '<option value="' + esc(n) + '"></option>';
+    }).join('') + '</datalist>';
+    box.innerHTML = dl + list.map(function (p) {
+      var vals = settingsOf(p);
+      var bound = (p.manifest.binds || {}).service;
+      var note = p.state === 'active' ? '' : ' <span class="text-body-secondary small">(' + esc(STATE_TEXT[p.state] || p.state) + ')</span>';
+      return '<div class="plugin-settings mb-3" data-plugin="' + esc(p.id) + '">' +
+        '<div class="fw-semibold mb-1">' + esc(p.manifest.title) + note + '</div>' +
+        settingDefs(p).map(function (s) {
+          var id = 'pluginSetting-' + p.id + '-' + s.key;
+          var v = vals[s.key];
+          var help = (s.description ? esc(s.description) : '') +
+            (s.key === bound && p.source !== 'service' ? (s.description ? ' ' : '') + 'Its calls go to this service.' : '');
+          var helpHtml = help ? '<div class="form-text">' + help + '</div>' : '';
+          var attrs = ' id="' + esc(id) + '" data-plugin-setting="' + esc(s.key) + '"';
+          if (s.type === 'boolean') {
+            return '<div class="form-check mb-2"><input class="form-check-input" type="checkbox"' + attrs + (v ? ' checked' : '') + '>' +
+              '<label class="form-check-label" for="' + esc(id) + '">' + esc(s.title) + '</label>' + helpHtml + '</div>';
+          }
+          var input = s.type === 'choice'
+            ? '<select class="form-select form-select-sm"' + attrs + '>' + (s.choices || []).map(function (c) {
+                return '<option value="' + esc(c) + '"' + (c === v ? ' selected' : '') + '>' + esc(c) + '</option>';
+              }).join('') + '</select>'
+            : '<input class="form-control form-control-sm" type="' + (s.type === 'number' ? 'number' : 'text') + '"' + attrs +
+              (s.type === 'service' ? ' list="pluginSettingServices" placeholder="Consul service name" autocomplete="off" spellcheck="false"' : '') +
+              ' value="' + esc(String(v)) + '">';
+          return '<div class="mb-2"><label class="form-label small mb-1" for="' + esc(id) + '">' + esc(s.title) + '</label>' +
+            input + helpHtml + '</div>';
+        }).join('') + '</div>';
+    }).join('') + '<div class="form-text">Applies at once: the plugin is loaded again. Kept per user on this PC.</div>';
+    box.querySelectorAll('[data-plugin-setting]').forEach(function (inp) {
+      inp.addEventListener('change', function () {
+        var id = inp.closest('.plugin-settings').getAttribute('data-plugin');
+        var key = inp.getAttribute('data-plugin-setting');
+        var p = byId(id);
+        var s = p && settingDefs(p).filter(function (d) { return d.key === key; })[0];
+        if (!s) return;
+        var v = s.type === 'boolean' ? inp.checked : s.type === 'number' ? Number(inp.value) : String(inp.value).trim();
+        setSetting(id, key, v).then(function (ok) {
+          if (ok) {
+            inp.classList.remove('is-invalid');
+            if (MM.showToast) MM.showToast(p.manifest.title, s.title + ' set' + (isActive(p) ? '; the plugin was loaded again.' : '.'), 'success');
+          } else {
+            inp.classList.add('is-invalid');
+            if (MM.showToast) MM.showToast(p.manifest.title, s.title + ': ' + (s.type === 'service' ? 'not a Consul service name' : 'not a valid value'), 'warning');
+          }
+        });
+      });
+    });
   }
 
   function findCommand(id) {
@@ -898,6 +1046,10 @@
     state: state,
     setEnabled: setEnabled,
     setAllowed: setAllowed,
+    settings: function (id) { var p = byId(id); return p && p.manifest ? settingsOf(p) : null; },
+    setSetting: setSetting,
+    hasSettings: function () { return withSettings().length > 0; },
+    renderSettings: renderSettings,
     offerServicePlugins: offerServicePlugins,
     kindInfo: kindInfo,
     knownKinds: knownKinds,

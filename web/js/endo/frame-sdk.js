@@ -238,6 +238,9 @@
       ctx.service = msg.service || '';
       // The other Consul services it may call as "<consul>:<ProtoService>/<Method>".
       ctx.uses = Array.isArray(msg.uses) ? msg.uses.slice() : [];
+      // A plugin's settings (Configuration -> Plugins); the plugin is loaded
+      // again when one changes, so this is the current value.
+      ctx.settings = msg.settings && typeof msg.settings === 'object' ? msg.settings : {};
       applyTheme(msg.theme);
       selection = msg.selection || null;
       setTimeout(reportSize, 0);

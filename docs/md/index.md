@@ -658,6 +658,17 @@ what it added at once, and tiles of its kinds show *enable the plugin*.
   are not.
 - Each frame is a separate process, so a bench with many frame or plugin
   tiles uses noticeably more memory than one of plain tiles.
+- **Settings.** A plugin may declare settings (`contributes.settings`:
+  `string`, `number`, `boolean`, `choice`, `service`). They appear under
+  **Configuration → Plugins**, apply at once (the plugin is loaded again)
+  and are kept per user on this PC; the plugin reads them as
+  `ctx.settings`. Needs shell `^2.5`.
+- **A service the user picks.** A bundled or installed plugin with
+  `"binds": { "service": "<key of a service setting>", "grpc": [...] }`
+  calls the Consul service chosen in that setting; `ctx.service` names it.
+  Until one is chosen its calls fail with `NotBound`.
+- **Writing one:** [Writing a plugin](plugin_guide.md); the template is
+  `examples/plugins/service-caller/`.
 
 #### Plugins a service delivers
 

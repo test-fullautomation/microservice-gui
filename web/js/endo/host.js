@@ -108,6 +108,7 @@
         return { consul: other, service: rest.slice(0, j), method: rest.slice(j + 1) };
       }
       if (c > 0) s = s.slice(c + 1);
+      if (!consulName && env.unboundText) throw notBound(env.unboundText);
       var i = s.lastIndexOf('/');
       if (i < 0) return { consul: consulName, service: services[0], method: s };
       var svc = s.slice(0, i);
@@ -154,7 +155,7 @@
         p = s.slice(c + 1);
         if (consul !== consulName && uses.indexOf(consul) < 0) throw notBound(consul + ' is not in binds.uses');
       }
-      if (!consul) throw notBound('no service: binds.consul names none');
+      if (!consul) throw notBound(env.unboundText || 'no service: binds.consul names none');
       return { consul: consul, path: p };
     }
 
@@ -200,6 +201,9 @@
 
       /** The other Consul services this component may call (binds.uses). */
       uses: uses.slice(),
+
+      /** A plugin's settings (Configuration -> Plugins), as plain values; {} for components. */
+      settings: JSON.parse(JSON.stringify(env.settings || {})),
 
       /**
        * Unary gRPC call: "<Method>", "<ProtoService>/<Method>" or, for a

@@ -8765,6 +8765,15 @@
       },
       switchMode: function (mode) { switchMode(mode); },
       currentMode: function () { return _currentMode; },
+      // Consul services the GUI sees now: the picker of a plugin's "service" setting.
+      consulServices: function () {
+        var out = [];
+        _connectedConsuls.forEach(function (conn) {
+          if (conn.alive === false) return;
+          (conn.services || []).forEach(function (svc) { if (svc && svc.name) out.push({ name: svc.name, consulUrl: conn.url }); });
+        });
+        return out;
+      },
       // A service's plugin folder, brought up to date like its panel (ADR-031).
       fetchServiceFiles: function (e) {
         return _fetchGuiFromService({ name: e.service }, { consulUrl: e.consulUrl }, e.folder);
@@ -9564,11 +9573,24 @@
               '<code>.hcl</code> and <code>.nomad</code> file in it.</div>' +
           '</div>'
         ) : '') +
+
+        // Settings plugins declare (contributes.settings), e.g. the service
+        // a plugin calls. They apply at once (plugins.js), so need no Save.
+        (_pluginSettingsShown() ? (
+          '<hr>' +
+          '<h6 class="fw-semibold mb-3" id="settingPluginsTitle">Plugins</h6>' +
+          '<div id="settingPlugins"></div>'
+        ) : '') +
       '</form>';
 
     _wireSettingsBrowseButtons();
     _wireStartupButtons();
     _wireThemeChoice();
+    if (_pluginSettingsShown()) MM.endo.plugins.renderSettings(document.getElementById('settingPlugins'));
+  }
+
+  function _pluginSettingsShown() {
+    return !!(MM.endo && MM.endo.plugins && MM.endo.plugins.hasSettings && MM.endo.plugins.hasSettings());
   }
 
   // Theme: light, dark or the system's. Applies at once (js/Theme.js keeps

@@ -634,6 +634,7 @@
         <li><strong>Broker Host</strong> / <strong>Broker Port</strong> &mdash; the RabbitMQ broker of the legacy transport.</li>
         <li><strong>Bridge Port</strong> &mdash; where the FastAPI bridge listens (default <code>1112</code>).</li>
         <li><strong>Startup</strong> (desktop app) &mdash; what to start when the GUI opens, so the services are ready without clicking through the bridge, Consul and Nomad: the bridge, a local Consul agent (dev mode, <code>127.0.0.1:8500</code>), a local Nomad agent (dev mode, <code>127.0.0.1:4646</code>), and the Nomad jobs to run, one file or folder per line (a folder runs every <code>.hcl</code> and <code>.nomad</code> file in it).  They start in that order; whatever is already running is used as it is, and the first step that fails stops the rest with its reason.  Consul, Nomad and the jobs need the bridge, so they start it too.  Nothing is stopped when the GUI closes.  Set <code>DASGUI_NO_AUTOSTART=1</code> to open the GUI once without these steps.</li>
+        <li><strong>Plugins</strong> &mdash; the settings plugins ask for, one block per plugin (shown only when a plugin has settings).  A <em>Service</em> field picks the Consul service the plugin calls: it lists the services the GUI sees, or you type a name.  Applies at once, no Save needed: the plugin is loaded again and you stay on its view.  Kept per user on this PC.  Until a service is picked, the plugin's calls fail with <em>no service chosen</em>.</li>
       </ul>
     </section>
 

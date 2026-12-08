@@ -1,0 +1,24 @@
+{
+  "$schema": "../../../web/js/endo/contract/plugin.schema.json",
+  "plugin": "service-caller",
+  "version": "0.1.0",
+  "title": "Service caller",
+  "description": "Template: a view in the nav rail that calls one method of the service chosen under Configuration -> Plugins and shows the answer.",
+  "requires": { "shell": "^2.5", "capabilities": ["grpc.call"] },
+  "isolation": "frame",
+  "binds": { "service": "target", "grpc": ["hello.v1.Greeter"] },
+  "contributes": {
+    "settings": [
+      { "key": "target", "title": "Service", "type": "service", "default": "",
+        "description": "Pick one the GUI sees, or type its Consul name." },
+      { "key": "timeoutSeconds", "title": "Timeout (seconds)", "type": "number", "default": 10 },
+      { "key": "pretty", "title": "Indent the answer", "type": "boolean", "default": true }
+    ],
+    "navigators": [
+      { "id": "caller", "title": "Caller", "icon": "send", "entry": "nav.js", "role": "dev" }
+    ],
+    "stage.views": [
+      { "id": "caller", "title": "Service caller", "entry": "view.js" }
+    ]
+  }
+}

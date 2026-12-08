@@ -343,7 +343,8 @@
                args: spec.args || [], theme: themeTokens(), selection: spec.selection || null,
                component: spec.ctx && spec.ctx.component,
                service: (spec.ctx && spec.ctx.consulName) || '',
-               uses: (spec.ctx && spec.ctx.uses) || [] });
+               uses: (spec.ctx && spec.ctx.uses) || [],
+               settings: (spec.ctx && spec.ctx.settings) || {} });
         return;
       }
       if (msg.type === 'ready') {

@@ -32,6 +32,11 @@
           "type": "array",
           "description": "Consul names of other services ctx.call may reach, as \"<consul>:<ProtoService>/<Method>\"",
           "items": { "type": "string", "minLength": 1 }
+        },
+        "service": {
+          "type": "string",
+          "pattern": "^[a-z][A-Za-z0-9_]*$",
+          "description": "plugins shipped with the GUI or installed: the key of a \"service\" setting (contributes.settings). The Consul service chosen there is the one ctx.call and ctx.http reach, with binds.grpc as its proto services. Not for a plugin a service delivers: that one is bound to its service."
         }
       }
     },
@@ -103,7 +108,24 @@
             }
           }
         },
-        "renderers": { "$ref": "#/definitions/entries" }
+        "renderers": { "$ref": "#/definitions/entries" },
+        "settings": {
+          "type": "array",
+          "description": "values a user sets for this plugin under Configuration -> Plugins, kept per user on this PC. The plugin reads them as ctx.settings; when one changes, the plugin is loaded again.",
+          "items": {
+            "type": "object",
+            "required": ["key", "title", "type"],
+            "additionalProperties": false,
+            "properties": {
+              "key": { "type": "string", "pattern": "^[a-z][A-Za-z0-9_]*$" },
+              "title": { "type": "string", "minLength": 1 },
+              "type": { "enum": ["string", "number", "boolean", "choice", "service"], "description": "service: the name of a Consul service, picked from the ones the GUI sees or typed" },
+              "description": { "type": "string" },
+              "default": { "description": "the value until the user sets one; its type matches type (service and choice: a string)" },
+              "choices": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 }, "description": "type choice: the values offered" }
+            }
+          }
+        }
       }
     }
   },
