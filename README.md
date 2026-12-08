@@ -119,7 +119,7 @@ Windows/Linux CI smoke steps must pass before publishing these packages.
 For a sibling checkout, add to the consuming repository's `MODULE.bazel`:
 
 ```starlark
-bazel_dep(name = "microservice_gui", version = "2.2.0")
+bazel_dep(name = "microservice_gui", version = "2.5.0")
 local_path_override(
   module_name = "microservice_gui",
   path = "../microservice-gui",

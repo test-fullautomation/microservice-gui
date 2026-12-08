@@ -60,7 +60,7 @@ wheels = [
 
 [[package]]
 name = "devatservgui-runtime"
-version = "2.2.0"
+version = "2.5.0"
 source = { virtual = "." }
 dependencies = [
     { name = "microservicebase", extra = ["web"] },
